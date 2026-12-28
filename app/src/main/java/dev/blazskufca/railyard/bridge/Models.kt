@@ -13,9 +13,9 @@ enum class GuestType(val label: String) {
 }
 
 @Serializable
-enum class NetworkMode(val label: String) {
-    @SerialName("host") Host("Internet & local network"),
-    @SerialName("off") Off("Off"),
+enum class NetworkMode {
+    @SerialName("host") Host,
+    @SerialName("off") Off,
 }
 
 @Serializable

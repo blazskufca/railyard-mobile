@@ -1,22 +1,21 @@
 package dev.blazskufca.railyard.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 
 /** The console is dark in both themes, as the guest's programs expect. */
 object TerminalColors {
     val Background = Color(0xFF0D1117)
     val Foreground = Color(0xFFE6EDF3)
-    val KeyBar = Color(0xFF161B22)
-    val Key = Color(0xFF262C36)
 
     /** The sixteen colors that programs pick by number: eight, and their bright versions. */
     val Ansi = intArrayOf(
@@ -27,30 +26,31 @@ object TerminalColors {
     )
 }
 
-object StateColors {
-    val Good = Color(0xFF3FB950)
-    val Busy = Color(0xFFD29922)
-    val Bad = Color(0xFFF85149)
-}
-
-// For Android 11 and older. Newer versions make the colors from the wallpaper.
+// The colors of the app's icon: a dark blue ground, blue tracks and a green cursor. In both themes
+// green (secondary) means running, amber (tertiary) on its way, and red (error) that something is wrong.
 private val DarkColors = darkColorScheme(
     primary = Color(0xFF58A6FF),
     onPrimary = Color(0xFF002447),
-    primaryContainer = Color(0xFF153860),
+    primaryContainer = Color(0xFF1B3A5E),
     onPrimaryContainer = Color(0xFFD6E7FF),
+    inversePrimary = Color(0xFF0969DA),
     secondary = Color(0xFF3FB950),
     onSecondary = Color(0xFF002E0E),
-    secondaryContainer = Color(0xFF21303F),
+    secondaryContainer = Color(0xFF1B3A5E),
     onSecondaryContainer = Color(0xFFD6E7FF),
     tertiary = Color(0xFFD29922),
     error = Color(0xFFF85149),
+    onError = Color(0xFF2D0403),
+    errorContainer = Color(0xFF4A1A1C),
+    onErrorContainer = Color(0xFFFFDCD7),
     background = Color(0xFF0D1117),
     onBackground = Color(0xFFE6EDF3),
     surface = Color(0xFF0D1117),
     onSurface = Color(0xFFE6EDF3),
-    surfaceVariant = Color(0xFF161B22),
+    surfaceVariant = Color(0xFF21262D),
     onSurfaceVariant = Color(0xFF9DA7B3),
+    inverseSurface = Color(0xFFE6EDF3),
+    inverseOnSurface = Color(0xFF1F2328),
     surfaceContainerLowest = Color(0xFF010409),
     surfaceContainerLow = Color(0xFF12171E),
     surfaceContainer = Color(0xFF161B22),
@@ -63,38 +63,54 @@ private val DarkColors = darkColorScheme(
 private val LightColors = lightColorScheme(
     primary = Color(0xFF0969DA),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDDF4FF),
-    onPrimaryContainer = Color(0xFF002447),
+    primaryContainer = Color(0xFFD3E6FC),
+    onPrimaryContainer = Color(0xFF0A3069),
+    inversePrimary = Color(0xFF58A6FF),
     secondary = Color(0xFF1A7F37),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDDEBF9),
+    secondaryContainer = Color(0xFFD3E6FC),
     onSecondaryContainer = Color(0xFF0A3069),
     tertiary = Color(0xFF9A6700),
     error = Color(0xFFCF222E),
-    background = Color.White,
+    onError = Color.White,
+    errorContainer = Color(0xFFFFE2DF),
+    onErrorContainer = Color(0xFF82071E),
+    background = Color(0xFFF6F8FA),
     onBackground = Color(0xFF1F2328),
-    surface = Color.White,
+    surface = Color(0xFFF6F8FA),
     onSurface = Color(0xFF1F2328),
     surfaceVariant = Color(0xFFEFF2F5),
     onSurfaceVariant = Color(0xFF57606A),
+    inverseSurface = Color(0xFF1F2A3A),
+    inverseOnSurface = Color(0xFFE6EDF3),
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF6F8FA),
+    surfaceContainerLow = Color.White,
     surfaceContainer = Color(0xFFF1F4F7),
-    surfaceContainerHigh = Color(0xFFEBEEF2),
-    surfaceContainerHighest = Color(0xFFE4E8ED),
+    surfaceContainerHigh = Color.White,
+    surfaceContainerHighest = Color(0xFFEBEEF2),
     outline = Color(0xFF818B98),
     outlineVariant = Color(0xFFD0D7DE),
 )
 
+private val AppTypography = with(Typography()) {
+    copy(
+        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+        titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold),
+        titleMedium = titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        titleSmall = titleSmall.copy(fontWeight = FontWeight.SemiBold),
+    )
+}
+
+/** For what Linux gets to see too, such as names, paths and numbers. */
+fun TextStyle.monospace(): TextStyle = copy(fontFamily = FontFamily.Monospace)
+
 @Composable
 fun RailyardTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val colorScheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColors
-        else -> LightColors
-    }
-    MaterialTheme(colorScheme, content = content)
+    MaterialTheme(if (darkTheme) DarkColors else LightColors, typography = AppTypography, content = content)
+}
+
+/** The dark theme with its background, for the console and the display, whatever the app's theme is. */
+@Composable
+fun ConsoleTheme(content: @Composable () -> Unit) {
+    MaterialTheme(DarkColors) { Surface(content = content) }
 }
