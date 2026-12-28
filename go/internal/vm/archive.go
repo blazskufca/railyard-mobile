@@ -2,6 +2,7 @@ package vm
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -21,6 +22,10 @@ import (
 
 // ErrNotExport is Import's error for a file that Export did not write.
 var ErrNotExport = errors.New("this file is not a kernel that Railyard exported")
+
+// ErrDamaged is Import's error for a file that changed since Export wrote it, or
+// that has a disk which Linux would not mount.
+var ErrDamaged = errors.New("this file is damaged or incomplete")
 
 // maxSpecBytes is far more than any vm.json has.
 const maxSpecBytes = 1 << 20
@@ -97,8 +102,16 @@ func (m *Manager) Import(ctx context.Context, r io.Reader, progress func(float64
 		return Info{}, ErrNotExport
 	}
 	h, err := t.Next()
-	if err != nil || h.Name != diskFile || h.Size > MaxDiskGiB<<30 {
+	if err != nil || h.Name != diskFile || h.Size < superblockEnd || h.Size > MaxDiskGiB<<30 {
 		return Info{}, ErrNotExport
+	}
+	data := bufio.NewReader(tracked(ctx, exported{t}, h.Size, progress))
+	begin, err := data.Peek(superblockEnd)
+	if err == nil {
+		err = checkExt4(begin, h.Size)
+	}
+	if err != nil {
+		return Info{}, err
 	}
 	spec.Name, spec.Ports, spec.Shares = m.freeName(spec.Name), nil, nil
 	spec.nameImage()
@@ -107,12 +120,24 @@ func (m *Manager) Import(ctx context.Context, r io.Reader, progress func(float64
 		if err != nil {
 			return err
 		}
-		err = writeSparse(newDiskFile{f, m.needSpace}, tracked(ctx, t, h.Size, progress), h.Size)
-		if errors.Is(err, io.ErrUnexpectedEOF) {
-			err = fmt.Errorf("the file ends too early: %w", err)
+		err = writeSparse(newDiskFile{f, m.needSpace}, data, h.Size)
+		if err == nil {
+			// The checksum of all that was read is at the end of the file.
+			_, err = io.Copy(io.Discard, tracked(ctx, exported{z}, 0, nil))
 		}
 		return errors.Join(err, grow(f, spec.DiskGiB), f.Sync(), f.Close())
 	})
+}
+
+// exported reads what Export wrote. An error in that is one of the file.
+type exported struct{ io.Reader }
+
+func (e exported) Read(p []byte) (int, error) {
+	n, err := e.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		err = fmt.Errorf("%w: %w", ErrDamaged, err)
+	}
+	return n, err
 }
 
 // writeSparse leaves holes where the data is zero.

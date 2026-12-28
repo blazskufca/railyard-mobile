@@ -1,10 +1,13 @@
 package vm
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/adrianliechti/roomette"
 	"golang.org/x/sys/unix"
@@ -87,6 +90,30 @@ func copySparse(dst newDiskFile, src *os.File) error {
 			return err
 		}
 		off = hole
+	}
+	return nil
+}
+
+// superblockEnd is where the superblock of an ext4 file system ends. It is 1 KiB long.
+const superblockEnd = 2048
+
+// checkExt4 refuses a disk of size bytes if its superblock, which is in begin, is
+// damaged or does not fit it. A guest runs without a disk that Linux cannot mount,
+// and what the user writes is lost when it stops. A journal that is to be replayed
+// is fine, and so is a file system that is smaller than the disk.
+func checkExt4(begin []byte, size int64) error {
+	super, le := begin[1024:superblockEnd], binary.LittleEndian
+	magic, label := le.Uint16(super[0x38:]), strings.TrimRight(string(super[0x78:0x88]), "\x00")
+	if magic != 0xef53 || label != "kwdata" { // by which the guest's /init finds it
+		return fmt.Errorf("%w: its disk has no ext4 file system named kwdata", ErrDamaged)
+	}
+	hasChecksum := le.Uint32(super[0x64:])&0x400 != 0
+	if hasChecksum && le.Uint32(super[0x3fc:]) != ^crc32.Checksum(super[:0x3fc], crc32.MakeTable(crc32.Castagnoli)) {
+		return fmt.Errorf("%w: the checksum of its disk's superblock is wrong", ErrDamaged)
+	}
+	blocks, blockBits := le.Uint32(super[4:]), 10+le.Uint32(super[0x18:])
+	if int64(blocks) > size>>blockBits {
+		return fmt.Errorf("%w: its disk is smaller than the file system on it", ErrDamaged)
 	}
 	return nil
 }

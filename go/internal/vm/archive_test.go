@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"strings"
@@ -97,7 +98,7 @@ func TestExportImport(t *testing.T) {
 	if _, err := m.Import(ctx, bytes.NewReader(file.Bytes()), func(float64) { cancel() }); !errors.Is(err, context.Canceled) {
 		t.Errorf("a cancelled import: %v", err)
 	}
-	if _, err := m.Import(t.Context(), bytes.NewReader(file.Bytes()[:file.Len()/2]), nil); !errors.Is(err, io.ErrUnexpectedEOF) {
+	if _, err := m.Import(t.Context(), bytes.NewReader(file.Bytes()[:file.Len()/2]), nil); !errors.Is(err, ErrDamaged) {
 		t.Errorf("half of a file: %v", err)
 	}
 	for _, other := range []string{"", "not an export", strings.Repeat("x", 1<<20)} {
@@ -109,6 +110,125 @@ func TestExportImport(t *testing.T) {
 		t.Errorf("%d kernels are left", n)
 	}
 	if entries, _ := os.ReadDir(m.store.dir("")); len(entries) != 2 {
+		t.Errorf("%d directories are left", len(entries))
+	}
+}
+
+// moved is a copy of the kernel by way of an exported file, which change gets in between.
+func moved(t *testing.T, m *Manager, id string, change func(file []byte)) (Info, error) {
+	t.Helper()
+	var file bytes.Buffer
+	if err := m.Export(t.Context(), id, &file, nil); err != nil {
+		t.Fatal(err)
+	}
+	if change != nil {
+		change(file.Bytes())
+	}
+	return m.Import(t.Context(), &file, nil)
+}
+
+func TestImportGoodDisks(t *testing.T) {
+	t.Parallel()
+	m := open(t, t.TempDir())
+	info := create(t, m, "origin", nil)
+	check := func(what string) {
+		t.Helper()
+		got, err := moved(t, m, info.ID, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		start(t, m, got.ID)
+		if out := must(t, m, got.ID, "cat /data/file"); out != "kept" {
+			t.Errorf("%s: the file has %q", what, out)
+		}
+		stop(t, m, got.ID)
+	}
+	start(t, m, info.ID)
+	must(t, m, info.ID, "echo kept > /data/file; sync")
+	if err := m.Kill(info.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, m, info.ID, Stopped)
+	disk, err := os.Open(m.store.disk(info.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer disk.Close()
+	features := make([]byte, 1)
+	if _, err := disk.ReadAt(features, 1024+0x60); err != nil || features[0]&4 == 0 {
+		t.Fatalf("the journal of a killed kernel is not to be replayed: %#x, %v", features, err)
+	}
+	check("killed")
+
+	info.DiskGiB = 6
+	if err := m.Update(info.Spec); err != nil {
+		t.Fatal(err)
+	}
+	check("larger than its file system")
+	start(t, m, info.ID) // which grows the file system
+	stop(t, m, info.ID)
+	check("grown")
+}
+
+func TestImportBadDisks(t *testing.T) {
+	t.Parallel()
+	m := open(t, t.TempDir())
+	id := create(t, m, "origin", nil).ID
+	disk, err := os.OpenFile(m.store.disk(id), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer disk.Close()
+	noise := make([]byte, 4<<20) // does not compress, so the middle of the file is in there
+	rand.NewChaCha8([32]byte{}).Read(noise)
+	if _, err := disk.WriteAt(noise, 1<<30); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(want string, change func(file []byte)) {
+		t.Helper()
+		if _, err := moved(t, m, id, change); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("not refused with %q: %v", want, err)
+		}
+	}
+	refused("damaged or incomplete: CRC check failed", func(file []byte) { file[len(file)/2] ^= 1 })
+
+	begin := make([]byte, superblockEnd)
+	if _, err := disk.ReadAt(begin, 0); err != nil {
+		t.Fatal(err)
+	}
+	for offset, want := range map[int]string{ // in the superblock
+		0x38:  "no ext4 file system", // the magic number
+		0x78:  "no ext4 file system", // the label
+		0x3fc: "checksum of its disk's superblock",
+	} {
+		bad := bytes.Clone(begin)
+		bad[1024+offset] ^= 1
+		if _, err := disk.WriteAt(bad, 0); err != nil {
+			t.Fatal(err)
+		}
+		refused(want, nil)
+	}
+	if _, err := disk.WriteAt(begin, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, cut := range []struct {
+		size int64
+		want string
+	}{
+		{4<<30 - 4096, "smaller than the file system"},
+		{superblockEnd - 1, ErrNotExport.Error()},
+		{0, ErrNotExport.Error()},
+	} {
+		if err := disk.Truncate(cut.size); err != nil {
+			t.Fatal(err)
+		}
+		refused(cut.want, nil)
+	}
+
+	if n := len(m.List()); n != 1 {
+		t.Errorf("%d kernels are left", n)
+	}
+	if entries, _ := os.ReadDir(m.store.dir("")); len(entries) != 1 {
 		t.Errorf("%d directories are left", len(entries))
 	}
 }

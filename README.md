@@ -65,10 +65,12 @@ A kernel whose settings cannot be read is listed as damaged and can only be dele
 
 Settings → **Export** writes a stopped kernel to one `.tar.zst` file, and **Import** in the list of kernels makes a kernel of it, on this device or another. Published ports and shared folders are not in the file. A Debian kernel's disk has what changed since the Debian image, which every device downloads by itself. `vm.json` has the checksum of that image, as the disk is of no use on another one.
 
+An import is refused if the file is damaged or incomplete, or if the superblock of its disk is damaged or does not fit the disk. The rest of the file system is not checked: `e2fsck -fy data.ext4` on a computer does that, and repairs it.
+
 On a computer, to get at the files:
 
 ```sh
-tar --zstd -xSf desk.tar.zst             # vm.json and data.ext4
+tar --zstd -xf desk.tar.zst              # vm.json and data.ext4, in its full size
 sudo mount -o loop,ro data.ext4 /mnt
 ```
 
