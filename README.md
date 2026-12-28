@@ -29,7 +29,7 @@ apt-get install -y foot && wland foot &                          # Wayland
 apt-get install -y xwayland x11-apps && wland xcalc &            # X11
 ```
 
-`wland PROGRAM` starts the program and has the app show the Display tab. The parts are from [wland](https://github.com/pithings/wland) (MIT and MPL-2.0) and [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) (MPL-2.0):
+`wland PROGRAM` starts the program and has the app show the Display tab. Every user of the guest can do that and has windows of their own: the tab shows those of the user who started a program last. The parts are from [wland](https://github.com/pithings/wland) (MIT and MPL-2.0) and [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) (MPL-2.0):
 
 ```
 program → wlandr (Wayland server in the guest) → AF_VSOCK → Go → JNI → WebView (wland's viewer)

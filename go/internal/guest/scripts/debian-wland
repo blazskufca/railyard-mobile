@@ -8,10 +8,16 @@
 # the app shows something else. It reaches the app through AF_VSOCK.
 #
 # X11 programs need Debian's xwayland too. The relay starts it when one connects.
+#
+# Every user has a relay of their own, as nobody can use another's. The app shows
+# that of the user who started a program last.
 busybox=/run/kw-lower/bin/busybox
 lib=/usr/lib/railyard
-runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 display=wayland-0
+uid=$(id -u)
+port=$((65536 + uid)) # of the host, where it waits for this user's relay
+apt=apt-get
+[ "$uid" = 0 ] || apt="sudo apt-get"
 
 if [ $# = 0 ]; then
 	echo "usage: wland PROGRAM [ARGUMENT...]   for example: wland foot" >&2
@@ -22,7 +28,17 @@ if ! command -v "$1" > /dev/null; then
 	exit 127
 fi
 
-mkdir -p "$runtime" && chmod 700 "$runtime" || exit 1
+# The variable may still name root's after su, and only root or systemd can make
+# the usual one.
+for runtime in "$XDG_RUNTIME_DIR" "/run/user/$uid" "/tmp/runtime-$uid"; do
+	mkdir -p -m 700 "$runtime" 2> /dev/null
+	[ -O "$runtime" ] && break
+done
+if ! [ -O "$runtime" ]; then
+	echo "wland: $runtime belongs to somebody else" >&2
+	exit 1
+fi
+chmod 700 "$runtime"
 export XDG_RUNTIME_DIR="$runtime"
 
 # X11 programs only say that they cannot open the display.
@@ -30,27 +46,37 @@ if ! [ -x /usr/bin/Xwayland ] && libraries=$(ldd "$(command -v "$1")" 2> /dev/nu
 	case $libraries in
 	*libwayland-client.so*) ;;
 	*libX11.so* | *libxcb.so*)
-		echo "wland: $1 is an X11 program, which needs: apt-get install xwayland" >&2
+		echo "wland: $1 is an X11 program, which needs: $apt install xwayland" >&2
 		exit 1
 		;;
 	esac
 fi
 
 # What xwayland-satellite needs besides, and no package here depends on.
-if [ -x /usr/bin/Xwayland ] && ! ldconfig -p | grep -q libxcb-cursor.so.0; then
-	echo "wland: installing libxcb-cursor0, which the windows of X11 programs need" >&2
-	# Without the terminal, which would stop it in a background job.
-	DEBIAN_FRONTEND=noninteractive $busybox setsid apt-get -qq install -y \
-		libxcb-cursor0 libfontconfig1 < /dev/null > /dev/null ||
-		echo "wland: that failed, so X11 programs will not start" >&2
+packages="libxcb-cursor0 libfontconfig1"
+if [ -x /usr/bin/Xwayland ] && ! /sbin/ldconfig -p | grep -q libxcb-cursor.so.0; then
+	if [ "$uid" = 0 ]; then
+		echo "wland: installing $packages, which the windows of X11 programs need" >&2
+		# Without the terminal, which would stop it in a background job.
+		DEBIAN_FRONTEND=noninteractive $busybox setsid apt-get -qq install -y \
+			$packages < /dev/null > /dev/null ||
+			echo "wland: that failed, so X11 programs will not start" >&2
+	else
+		echo "wland: X11 programs will not start before: $apt install $packages" >&2
+	fi
 fi
 
-running() { $busybox pidof wlandr > /dev/null && [ -S "$runtime/$display" ]; }
+running() {
+	for pid in $($busybox pidof wlandr); do
+		[ -O "/proc/$pid" ] && [ -S "$runtime/$display" ] && return
+	done
+	return 1
+}
 if ! running; then
 	# A second relay fails by itself, as the display is taken.
 	PATH=$lib/x11:$PATH $busybox setsid $lib/wlandr \
-		--link vsock:2:1023 --profile session --display $display \
-		--xwayland $lib/xwayland-satellite --xwayland-display 1 --lodpi \
+		--link vsock:2:$port --profile session --display $display \
+		--xwayland $lib/xwayland-satellite --lodpi \
 		< /dev/null > "$runtime/wlandr.log" 2>&1 &
 	tries=50
 	until running; do
@@ -64,11 +90,19 @@ if ! running; then
 	done
 fi
 
-# Has the app show the Display tab.
-/usr/bin/kwbox vsock open 0=1027 -- $busybox true 2> /dev/null
+# Has the app show the Display tab, with this user's windows.
+/usr/bin/kwbox vsock open 1=1027 -- $busybox echo $port 2> /dev/null
 
 # What makes the toolkits pick Wayland, and draw without a GPU.
-export WAYLAND_DISPLAY=$display DISPLAY=:1 XDG_SESSION_TYPE=wayland
+export WAYLAND_DISPLAY=$display XDG_SESSION_TYPE=wayland
+# The relay took a free X display, which it names here soon after it has its socket.
+tries=20
+until [ -s "$runtime/$display.x11" ] || [ $tries = 0 ]; do
+	tries=$((tries - 1))
+	sleep 0.1
+done
+DISPLAY=$(cat "$runtime/$display.x11" 2> /dev/null)
+export DISPLAY
 export GDK_BACKEND=wayland,x11 QT_QPA_PLATFORM='wayland;xcb' SDL_VIDEODRIVER=wayland,x11
 export MOZ_ENABLE_WAYLAND=1 ELECTRON_OZONE_PLATFORM_HINT=auto
 export LIBGL_ALWAYS_SOFTWARE=1 GSK_RENDERER=cairo

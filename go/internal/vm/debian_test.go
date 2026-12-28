@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -245,8 +246,48 @@ func TestDebianDisplay(t *testing.T) {
 		t.Fatalf("apt-get exited with %d: %s", status, out)
 	}
 	must(t, m, id, "(/usr/lib/kw/bin/wland xeyes > /tmp/xeyes.log 2>&1 &)")
-	if out, status := shFor(t, m, id, time.Minute, "(for i in $(seq 50); do DISPLAY=:1 timeout 5 xwininfo -name xeyes 2> /dev/null | grep -q IsViewable && exit 0; sleep 1; done; cat /tmp/xeyes.log /run/user/0/wlandr.log; exit 1)"); status != 0 {
+	if out, status := shFor(t, m, id, time.Minute, "(export DISPLAY=$(cat /run/user/0/wayland-0.x11); for i in $(seq 50); do timeout 5 xwininfo -name xeyes 2> /dev/null | grep -q IsViewable && exit 0; sleep 1; done; cat /tmp/xeyes.log /run/user/0/wlandr.log; exit 1)"); status != 0 {
 		t.Errorf("xeyes has no window: %s", out)
 	}
+
+	// Another user has a display of their own, and the app shows whose is wanted.
+	show := func(cmd string) net.Conn {
+		t.Helper()
+		must(t, m, id, "("+cmd+" > /tmp/last.log 2>&1 &)")
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		select {
+		case <-shown:
+		case <-ctx.Done():
+			out, _ := sh(t, m, id, "cat /tmp/last.log")
+			t.Fatalf("no request to show the display: %s", out)
+		}
+		conn, err := m.Display(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.SetDeadline(time.Now().Add(20 * time.Second))
+		if _, err := io.ReadAtLeast(conn, make([]byte, 4096), 16); err != nil {
+			t.Errorf("nothing to see of %q: %v", cmd, err)
+		}
+		return conn
+	}
+	for len(shown) > 0 {
+		<-shown
+	}
+	must(t, m, id, "useradd -m -s /bin/bash guest")
+	roots := show("wland foot")
+	guests := show("su - guest -c 'wland xeyes'")
+	if _, err := io.Copy(io.Discard, roots); errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Error("root's display goes on after another user's took its place")
+	}
+	guests.Close() // as it is no real viewer, new windows would wait for its first message
+	if out, status := shFor(t, m, id, time.Minute, `su - guest -c 'export DISPLAY=$(cat /tmp/runtime-*/*.x11); for i in $(seq 50); do timeout 5 xwininfo -name xeyes 2> /dev/null | grep -q IsViewable && exit; sleep 1; done; cat /tmp/last.log /tmp/runtime-*/wlandr.log; exit 1'`); status != 0 {
+		t.Errorf("the other user's xeyes: %s", out)
+	}
+	if out := must(t, m, id, "cat /tmp/last.log"); strings.Contains(out, "wland:") {
+		t.Errorf("wland for another user says %q", out)
+	}
+	show("wland foot").Close()
 	stop(t, m, id)
 }

@@ -14,11 +14,11 @@ import (
 
 // The AF_VSOCK ports that the host and the agent use.
 const (
-	ReadyPort   = 2000 // the guest opens it when it is up; closing it stops the guest
-	DisplayPort = 1023 // wland's relay in the guest opens it to show its windows
-	ResizePort  = 1025 // the host opens it to send "ROWS COLUMNS\n"
-	MemoryPort  = 1026 // the host opens it to read /proc/meminfo
-	ShowPort    = 1027 // the guest opens it to have the host show the display
+	ReadyPort   = 2000    // the guest opens it when it is up; closing it stops the guest
+	ResizePort  = 1025    // the host opens it to send "ROWS COLUMNS\n"
+	MemoryPort  = 1026    // the host opens it to read /proc/meminfo
+	ShowPort    = 1027    // the guest names the port here that has the display to show
+	DisplayPort = 1 << 16 // the first of those: a wland relay opens the one of its user
 )
 
 //go:embed scripts

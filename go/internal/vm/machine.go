@@ -48,6 +48,7 @@ type machine struct {
 	run    *run // while state is Active
 	// sockets are the running guest's, or nil.
 	sockets *vsock.Device
+	relay   *relay // whose display to show
 	// busy keeps a kernel from starting while its files are copied or removed.
 	busy bool
 }
@@ -213,8 +214,8 @@ func (m *Manager) boot(ctx context.Context, vm *machine, r *run, spec Spec) (err
 	if err != nil {
 		return err
 	}
-	helpers.Go(func() { m.awaitShow(vm, show) })
 	vm.setSockets(sockets)
+	helpers.Go(func() { m.awaitShow(vm, show) })
 	closing(func() { vm.setSockets(nil) })
 
 	keys := vm.console.attach()
