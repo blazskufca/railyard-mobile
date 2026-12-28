@@ -132,6 +132,7 @@ private fun KernelsScreen(
     val scope = rememberCoroutineScope()
     var isCreating by rememberSaveable { mutableStateOf(false) }
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var scriptsId by rememberSaveable { mutableStateOf<String?>(null) }
     val canStart = download == null && !busy && current?.state != KernelState.Broken
     val importPicker = rememberLauncherForActivityResult(OpenDocument()) { file -> file?.let(viewModel::import) }
     val onImport = { importPicker.launch(arrayOf("*/*")) } // Android knows no type for these files
@@ -239,6 +240,7 @@ private fun KernelsScreen(
                         canExport = transfer == null,
                         isFullscreen = isFullscreen,
                         viewModel = viewModel,
+                        onScripts = { scriptsId = current.id },
                         onDelete = { deletingId = current.id },
                         modifier = Modifier.weight(1f),
                     )
@@ -247,6 +249,9 @@ private fun KernelsScreen(
         }
     }
 
+    kernels.find { it.id == scriptsId }?.let { kernel ->
+        ScriptsScreen(kernel, engine.scripts, busy, onSave = viewModel::update, onClose = { scriptsId = null })
+    }
     if (isCreating) {
         CreateKernelSheet(
             engine = engine,
@@ -614,6 +619,7 @@ private fun KernelPages(
     canExport: Boolean,
     isFullscreen: Boolean,
     viewModel: RailyardViewModel,
+    onScripts: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -660,6 +666,7 @@ private fun KernelPages(
                     busy = busy,
                     canExport = canExport,
                     onSave = viewModel::update,
+                    onScripts = onScripts,
                     onClone = { viewModel.clone(kernel) },
                     onExport = { viewModel.export(kernel, it) },
                     onDelete = onDelete,
@@ -687,7 +694,7 @@ private fun DeleteDialog(kernel: KernelInfo, onDismiss: () -> Unit, onConfirm: (
 
 /** Asks about something that cannot be undone. */
 @Composable
-private fun ConfirmDialog(
+fun ConfirmDialog(
     title: String,
     text: String,
     confirmLabel: String,

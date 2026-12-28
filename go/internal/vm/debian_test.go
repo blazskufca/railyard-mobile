@@ -103,6 +103,23 @@ func TestDebian(t *testing.T) {
 		t.Errorf("a user opened %q", got)
 	}
 	stop(t, m, id)
+
+	// An init of its own that is broken, and the app's again: neither is on the disk.
+	info, _ = m.Get(id)
+	info.Scripts = map[string]string{"debian-init": "#!/bin/sh\nexit 1"}
+	if err := m.Update(info.Spec); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(id); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, m, id, Failed)
+	info.Scripts = nil
+	if err := m.Update(info.Spec); err != nil {
+		t.Fatal(err)
+	}
+	start(t, m, id)
+	stop(t, m, id)
 }
 
 // TestDebianSystemd installs systemd, which is PID 1 from the next start.

@@ -16,6 +16,7 @@ import (
 
 	"github.com/adrianliechti/roomette/virtiofs"
 
+	"railyard-mobile/internal/guest"
 	"railyard-mobile/internal/vm"
 )
 
@@ -89,6 +90,7 @@ type engine struct {
 	Defaults   map[vm.Guest]vm.Spec `json:"defaults"`
 	ImageBytes int64                `json:"image_bytes"`
 	StopSpace  int64                `json:"stop_space"` // see vm.StopSpace
+	Scripts    []guest.Script       `json:"scripts"`
 }
 
 //export railyard_init
@@ -111,7 +113,7 @@ func railyard_init(cdir *C.char) *C.char {
 	m.SetShowHandler(func(id string) { sendDisplayEvent(id, displayWanted, nil) })
 	m.SetRequestHandler(sendRequest)
 	manager = m
-	e := engine{ImageBytes: vm.ImageBytes, StopSpace: vm.StopSpace, Defaults: map[vm.Guest]vm.Spec{}}
+	e := engine{ImageBytes: vm.ImageBytes, StopSpace: vm.StopSpace, Scripts: guest.Scripts(), Defaults: map[vm.Guest]vm.Spec{}}
 	for _, g := range []vm.Guest{vm.BusyBox, vm.Debian} {
 		e.Defaults[g] = vm.Defaults(g)
 	}

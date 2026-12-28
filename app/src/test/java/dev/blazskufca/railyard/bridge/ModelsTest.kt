@@ -45,8 +45,20 @@ class ModelsTest {
         )
         assertEquals(
             """{"id":"","name":"a","guest":"busybox","memory_mib":256,"cpus":1,"disk_gib":4,"network":"host","localhost":false,""" +
-                """"ports":[],"shares":[],"user":"","created":"0001-01-01T00:00:00Z"}""",
+                """"ports":[],"shares":[],"user":"","scripts":{},"created":"0001-01-01T00:00:00Z"}""",
             BridgeJson.encodeToString(spec),
         )
+    }
+
+    @Test
+    fun `only changed scripts are part of the settings`() {
+        val script = Script(name = "agent", debian = false, about = "", text = "the app's")
+        val spec = KernelSpec(
+            id = "", name = "a", guest = GuestType.BusyBox, memoryMiB = 256, cpus = 1, diskGiB = 4,
+            scripts = mapOf("of-an-older-app" to ""), created = "",
+        )
+        val changed = spec.withScript(script, "its own")
+        assertEquals(mapOf("of-an-older-app" to "", "agent" to "its own"), changed.scripts)
+        assertEquals(spec, changed.withScript(script, "the app's"))
     }
 }

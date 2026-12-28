@@ -42,6 +42,7 @@ fun SettingsScreen(
     busy: Boolean,
     canExport: Boolean,
     onSave: (spec: KernelSpec, onError: (String) -> Unit) -> Unit,
+    onScripts: () -> Unit,
     onClone: () -> Unit,
     onExport: (to: Uri) -> Unit,
     onDelete: () -> Unit,
@@ -80,6 +81,13 @@ fun SettingsScreen(
             }
             LabeledSection("Kernel management") {
                 if (!isBroken) {
+                    ActionRow(
+                        icon = R.drawable.ic_terminal,
+                        title = "Scripts",
+                        help = "What the app itself runs in Linux, to read and to change.",
+                        onClick = onScripts,
+                        enabled = !busy && !form.isChanged, // a saved script would replace the form
+                    )
                     ActionRow(
                         icon = R.drawable.ic_content_copy,
                         title = "Clone",

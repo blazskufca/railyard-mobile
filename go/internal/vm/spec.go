@@ -65,6 +65,9 @@ type Spec struct {
 	Ports     []Port      `json:"ports,omitempty"`
 	Shares    []Share     `json:"shares,omitempty"`
 	User      string      `json:"user,omitempty"` // whose password Debian's console asks for, instead of being root's
+	// Scripts are the kernel's own versions of the app's scripts, by name. All
+	// others are the app's, and change with it.
+	Scripts map[string]string `json:"scripts,omitempty"`
 	// Image is the checksum of the Debian image that the disk was made on. The
 	// disk holds only what changed since, so it is of no use on another one.
 	Image   string    `json:"image,omitempty"`

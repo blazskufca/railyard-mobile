@@ -51,6 +51,16 @@ apt-get install -y sudo && useradd -m -s /bin/bash -G sudo ada && passwd ada
 
 If Linux has no such user, or one without a password, the console is root's and says so. This is not a lock: who has the phone can empty the setting.
 
+## Scripts
+
+What the app itself runs in Linux are the scripts in `go/internal/guest/scripts`, such as the agent, which tells the app that the kernel is up, or the command `wland`. Settings → **Scripts** shows them. While the kernel is stopped they can be changed there, for this kernel alone and from its next start on. The editor says what stops working if a script is broken.
+
+Only changed scripts are saved, in `vm.json`, and go along with a clone or an export. They stay as they are when the app is updated, and all others change with it. At every start the app puts the scripts into Linux's memory and not on the disk, so **Reset** repairs even a kernel that does not start any more.
+
+Only a file that you write or delete in Debian itself, such as `/usr/local/bin/wland`, is on the disk. It wins over the app's, and Reset does not help. To get the app's back, delete the one below `/data/distros/debian/upper` as root, and restart the kernel.
+
+The editor is [Sora Editor](https://github.com/Rosemoe/sora-editor) (LGPL-2.1), and its colors come from [Atom's grammar for shell](https://github.com/atom/language-shellscript) (MIT).
+
 ## Links and notifications
 
 In the console of either guest:

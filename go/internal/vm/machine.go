@@ -186,9 +186,9 @@ func (m *Manager) boot(ctx context.Context, vm *machine, r *run, spec Spec) (err
 		mounts = append(mounts, guest.Mount{Tag: tag, Dir: share.Guest, Writable: share.Writable})
 	}
 	if spec.Guest == Debian {
-		config.InitFiles = guest.Debian(spec.Name, spec.User, mounts)
+		config.InitFiles = guest.Debian(spec.Name, spec.User, mounts, spec.Scripts)
 	} else {
-		config.InitFiles = guest.BusyBox(spec.Name, mounts)
+		config.InitFiles = guest.BusyBox(spec.Name, mounts, spec.Scripts)
 	}
 
 	if spec.Network != NetworkOff {

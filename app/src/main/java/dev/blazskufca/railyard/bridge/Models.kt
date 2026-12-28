@@ -66,8 +66,14 @@ data class KernelSpec(
     val shares: List<ShareSpec> = emptyList(),
     /** Whose password Debian's console asks for, or empty for root without one. */
     val user: String = "",
+    /** The kernel's own versions of the app's scripts, by name. */
+    val scripts: Map<String, String> = emptyMap(),
     val created: String,
 )
+
+/** The settings with another text for a script. The app's own is left out, so that it goes on getting updates. */
+fun KernelSpec.withScript(script: Script, text: String): KernelSpec =
+    copy(scripts = if (text == script.text) scripts - script.name else scripts + (script.name to text))
 
 /** How a guest uses its memory, in bytes. */
 @Immutable
@@ -93,6 +99,18 @@ data class KernelInfo(
     val name: String get() = spec.name
 }
 
+/** One of the scripts that the app puts into a kernel at every start. */
+@Immutable
+@Serializable
+data class Script(
+    val name: String,
+    /** Whether only Debian has it. */
+    val debian: Boolean,
+    /** What it does, and what stops working if it is broken. */
+    val about: String,
+    val text: String,
+)
+
 /** What the engine tells once, when it starts. */
 @Immutable
 @Serializable
@@ -103,4 +121,5 @@ data class EngineInfo(
     @SerialName("image_bytes") val imageBytes: Long,
     /** With less free storage than this, running kernels are shut down. */
     @SerialName("stop_space") val stopSpace: Long,
+    val scripts: List<Script>,
 )

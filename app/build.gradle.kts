@@ -68,6 +68,8 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.connectbot.termlib)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.sora.editor)
+    implementation(libs.sora.textmate)
 
     testImplementation(libs.junit)
 }

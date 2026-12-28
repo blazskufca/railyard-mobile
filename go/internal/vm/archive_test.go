@@ -22,6 +22,7 @@ func TestExportImport(t *testing.T) {
 	spec.Network, spec.Localhost = NetworkHost, true
 	spec.Ports = []Port{{Proto: "tcp", Host: 8080, Guest: 80}}
 	spec.Shares = []Share{{Host: "/secret/folder", Guest: "/mnt/x"}}
+	spec.Scripts = map[string]string{"rescue": "exit"}
 	info, err := m.Create(spec)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +60,7 @@ func TestExportImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID == info.ID || got.Name != "travel-2" || got.CPUs != 2 || got.DiskGiB != 5 || got.Localhost || got.Ports != nil || got.Shares != nil {
+	if got.ID == info.ID || got.Name != "travel-2" || got.CPUs != 2 || got.DiskGiB != 5 || got.Localhost || got.Ports != nil || got.Shares != nil || got.Scripts["rescue"] != "exit" {
 		t.Errorf("imported as %+v", got.Spec)
 	}
 	if old := diskUsage(m.store.disk(info.ID)); got.DiskBytes > old+16<<20 {

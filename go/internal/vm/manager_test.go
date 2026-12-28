@@ -282,6 +282,37 @@ func TestDiskAndClone(t *testing.T) {
 	}
 }
 
+func TestOwnScripts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	m := open(t, dir)
+	id := create(t, m, "own", func(s *Spec) {
+		s.Scripts = map[string]string{"request": "#!/bin/sh\necho own $1", "of-an-older-app": "exit 1"}
+	}).ID
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m = open(t, dir)
+	clone, err := m.Clone(id, "copy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start(t, m, clone.ID)
+	if got := must(t, m, clone.ID, "notify hello"); got != "own hello" {
+		t.Errorf("the kernel's own script says %q", got)
+	}
+	stop(t, m, clone.ID)
+
+	clone.Scripts = nil
+	if err := m.Update(clone.Spec); err != nil {
+		t.Fatal(err)
+	}
+	start(t, m, clone.ID)
+	if got := must(t, m, clone.ID, "notify hello"); got != "" {
+		t.Errorf("the app's script says %q", got)
+	}
+}
+
 func freePort(t *testing.T) uint16 {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
