@@ -1,0 +1,75 @@
+#!/bin/sh
+# wland: runs a graphical program with its windows in the app's Display tab.
+#
+#   wland PROGRAM [ARGUMENT...]
+#
+# The program's Wayland server is wland's relay (https://github.com/pithings/wland),
+# which this starts at the first use. It holds the windows, so programs go on while
+# the app shows something else. It reaches the app through AF_VSOCK.
+#
+# X11 programs need Debian's xwayland too. The relay starts it when one connects.
+busybox=/run/kw-lower/bin/busybox
+lib=/usr/lib/railyard
+runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+display=wayland-0
+
+if [ $# = 0 ]; then
+	echo "usage: wland PROGRAM [ARGUMENT...]   for example: wland foot" >&2
+	exit 2
+fi
+if ! command -v "$1" > /dev/null; then
+	echo "wland: $1 is not installed" >&2
+	exit 127
+fi
+
+mkdir -p "$runtime" && chmod 700 "$runtime" || exit 1
+export XDG_RUNTIME_DIR="$runtime"
+
+# X11 programs only say that they cannot open the display.
+if ! [ -x /usr/bin/Xwayland ] && libraries=$(ldd "$(command -v "$1")" 2> /dev/null); then
+	case $libraries in
+	*libwayland-client.so*) ;;
+	*libX11.so* | *libxcb.so*)
+		echo "wland: $1 is an X11 program, which needs: apt-get install xwayland" >&2
+		exit 1
+		;;
+	esac
+fi
+
+# What xwayland-satellite needs besides, and no package here depends on.
+if [ -x /usr/bin/Xwayland ] && ! ldconfig -p | grep -q libxcb-cursor.so.0; then
+	echo "wland: installing libxcb-cursor0, which the windows of X11 programs need" >&2
+	# Without the terminal, which would stop it in a background job.
+	DEBIAN_FRONTEND=noninteractive $busybox setsid apt-get -qq install -y \
+		libxcb-cursor0 libfontconfig1 < /dev/null > /dev/null ||
+		echo "wland: that failed, so X11 programs will not start" >&2
+fi
+
+running() { $busybox pidof wlandr > /dev/null && [ -S "$runtime/$display" ]; }
+if ! running; then
+	# A second relay fails by itself, as the display is taken.
+	PATH=$lib/x11:$PATH $busybox setsid $lib/wlandr \
+		--link vsock:2:1023 --profile session --display $display \
+		--xwayland $lib/xwayland-satellite --xwayland-display 1 --lodpi \
+		< /dev/null > "$runtime/wlandr.log" 2>&1 &
+	tries=50
+	until running; do
+		tries=$((tries - 1))
+		if [ $tries = 0 ]; then
+			echo "wland: the relay did not start:" >&2
+			cat "$runtime/wlandr.log" >&2
+			exit 1
+		fi
+		sleep 0.1
+	done
+fi
+
+# Has the app show the Display tab.
+/usr/bin/kwbox vsock open 0=1027 -- $busybox true 2> /dev/null
+
+# What makes the toolkits pick Wayland, and draw without a GPU.
+export WAYLAND_DISPLAY=$display DISPLAY=:1 XDG_SESSION_TYPE=wayland
+export GDK_BACKEND=wayland,x11 QT_QPA_PLATFORM='wayland;xcb' SDL_VIDEODRIVER=wayland,x11
+export MOZ_ENABLE_WAYLAND=1 ELECTRON_OZONE_PLATFORM_HINT=auto
+export LIBGL_ALWAYS_SOFTWARE=1 GSK_RENDERER=cairo
+exec "$@"

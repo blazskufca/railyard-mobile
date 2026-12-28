@@ -1,0 +1,29 @@
+#!/bin/sh
+# PID 1 once roomette's /init has mounted the Debian root. The image has no init
+# of its own, so BusyBox init takes over from here, with /etc/inittab. Once
+# systemd-sysv is installed, /sbin/init is systemd, and that takes over instead.
+here=/run/kw-lower/railyard
+/usr/lib/kw/rc
+case $(readlink -f /sbin/init) in
+*/systemd)
+	/bin/sh $here/setup
+	mkdir -p /run/systemd
+	cp -R $here/systemd/. /run/systemd/
+	cd /run/systemd/system
+	mkdir multi-user.target.wants
+	ln -s ../railyard-agent.service ../railyard-console.service multi-user.target.wants/
+	# railyard-console takes its place.
+	ln -s /dev/null serial-getty@hvc0.service
+	# There are no modules to load, and rc has mounted binfmt_misc.
+	ln -s /dev/null systemd-modules-load.service
+	ln -s /dev/null proc-sys-fs-binfmt_misc.automount
+	cd /
+	/bin/sh $here/networkmanager
+	exec /sbin/init
+	;;
+esac
+# Of an X server before a hard stop: a new one would take it for a living one,
+# if its PID is in use again. systemd removes them too.
+rm -f /tmp/.X[0-9]*-lock
+/usr/lib/kw/welcome > /dev/hvc0
+exec /run/kw-lower/bin/busybox init

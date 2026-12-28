@@ -1,0 +1,38 @@
+package dev.blazskufca.railyard.bridge
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+class ModelsTest {
+    @Test
+    fun `reads what the engine sends`() {
+        val kernel = BridgeJson.decodeFromString<KernelInfo>(
+            """
+            {"spec":{"id":"0123456789abcdef","name":"dev-1","guest":"debian","memory_mib":1024,"cpus":2,
+             "disk_gib":4,"network":"host","ports":[{"proto":"udp","host":5353,"guest":53}],
+             "shares":[{"host":"content://x","guest":"/mnt/x"}],"created":"2026-12-28T09:00:00Z"},
+             "state":"running","reason":"","memory":{"total":100,"free":10,"available":75,"cached":5},"disk_bytes":4096}
+            """,
+        )
+        assertEquals("dev-1", kernel.name)
+        assertEquals(GuestType.Debian, kernel.spec.guest)
+        assertEquals(KernelState.Running, kernel.state)
+        assertEquals(listOf(PortSpec("udp", 5353, 53)), kernel.spec.ports)
+        assertFalse("Go leaves false out", kernel.spec.shares.single().writable)
+        assertEquals(0.25f, kernel.memory!!.usedFraction)
+    }
+
+    @Test
+    fun `writes every setting, also those with a default`() {
+        val spec = KernelSpec(
+            id = "", name = "a", guest = GuestType.BusyBox, memoryMiB = 256, cpus = 1, diskGiB = 4,
+            created = "0001-01-01T00:00:00Z",
+        )
+        assertEquals(
+            """{"id":"","name":"a","guest":"busybox","memory_mib":256,"cpus":1,"disk_gib":4,"network":"host",""" +
+                """"ports":[],"shares":[],"created":"0001-01-01T00:00:00Z"}""",
+            BridgeJson.encodeToString(spec),
+        )
+    }
+}

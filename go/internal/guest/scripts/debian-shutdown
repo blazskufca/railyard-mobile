@@ -1,0 +1,17 @@
+#!/bin/sh
+# systemd runs this last, after it has unmounted all but the root, the initramfs
+# included, so only the image's own programs are here. /data is unmounted too,
+# but the root's changes are on that file system, which is thus still in use:
+# mount it again to make it read-only, which leaves it clean. A mount fails
+# unless it is read-only when the file system is and writable when it is not.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+exec > /dev/hvc0 2>&1
+mount -o remount,ro / 2> /dev/null
+mountpoint -q /data ||
+	mount -t ext4 -o ro LABEL=kwdata /data 2> /dev/null ||
+	mount -t ext4 LABEL=kwdata /data
+if mount -o remount,ro /data; then
+	echo "railyard: /data is clean"
+else
+	echo "railyard: /data is busy"
+fi

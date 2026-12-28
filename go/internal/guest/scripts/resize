@@ -1,0 +1,3 @@
+#!/bin/sh
+read -r rows cols || exit 0
+exec /run/kw-lower/bin/busybox stty -F /dev/hvc0 rows "$rows" cols "$cols"

@@ -1,0 +1,5 @@
+#!/bin/sh
+# poweroff, reboot and halt, which the image lacks: whichever init is PID 1
+# stops the guest cleanly.
+[ ! -d /run/systemd/system ] || exec systemctl "${0##*/}" "$@"
+exec /run/kw-lower/bin/busybox "${0##*/}" "$@"

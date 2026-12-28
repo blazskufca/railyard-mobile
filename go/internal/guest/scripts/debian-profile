@@ -1,0 +1,7 @@
+# The console shows all colours, which programs learn of here. Installers of
+# programs for one user put them in ~/.local/bin.
+export COLORTERM=truecolor
+case ":$PATH:" in
+*":$HOME/.local/bin:"*) ;;
+*) PATH="$HOME/.local/bin:$PATH" ;;
+esac

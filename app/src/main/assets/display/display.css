@@ -1,0 +1,92 @@
+/* The colors are those of ui/theme/Theme.kt's TerminalColors. */
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #0d1117;
+  color: #e6edf3;
+  font: 14px system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+#desktop {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#windows {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  overflow-x: auto;
+  background: #161b22;
+}
+
+#windows:empty {
+  display: none;
+}
+
+.window {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 96px;
+  border-radius: 8px;
+  background: #262c36;
+}
+
+.window.focused {
+  background: #1f6feb;
+}
+
+.window button {
+  min-height: 36px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.window .title {
+  flex: 1;
+  overflow: hidden;
+  padding: 0 0 0 12px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.window .close {
+  width: 36px;
+}
+
+#hint {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: fit-content;
+  height: fit-content;
+  padding: 24px;
+  color: #9da7b3;
+  text-align: center;
+  pointer-events: none;
+}
+
+#hint[hidden] {
+  display: none;
+}
+
+#hint code {
+  display: block;
+  margin-top: 12px;
+  color: #e6edf3;
+  font-family: monospace;
+  text-align: left;
+  white-space: pre;
+}

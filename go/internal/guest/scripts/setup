@@ -1,0 +1,10 @@
+#!/bin/sh
+# Mounts the shared folders before the first shell starts. Each line of
+# "shares" is: TAG MODE DIRECTORY. The host only writes paths that hold no
+# spaces or shell characters.
+cd "${0%/*}" || exit 1
+[ -s shares ] || exit 0
+while read -r tag mode dir; do
+	mkdir -p "$dir" && mount -t virtiofs -o "$mode,nosuid,nodev" "$tag" "$dir" ||
+		echo "railyard: could not mount the shared folder at $dir" > /dev/hvc0
+done < shares

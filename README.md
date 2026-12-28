@@ -1,128 +1,77 @@
-# railyard-mobile
+# Railyard Mobile
 
-A native Wails application. Its interface is plain files in `views/`, its logic is Go,
-and Wails draws it with the GPU, with no web frontend.
+Native Android (Kotlin + Jetpack Compose) frontend for Railyard’s Go/roomette WebAssembly Linux kernel engine—no Wails, no `InMemoryDexClassLoader`, and no full-device storage permission.
 
-## Run
+## Architecture
 
-```sh
-wails3 dev
+```
+ui/        Compose screens and RailyardViewModel (what is selected and shown)
+service/   RailyardEngine (state of all kernels), TerminalSession, KernelService
+bridge/    NativeBridge (JNI), SafBridge (shared folders), models
+go/mobile/ C-shared library: JNI in jni_bridge_android.c, its Go side in bridge.go
+go/internal/  The VM engine
 ```
 
-Change a file in `views/` and the window updates straight away, keeping its state. A
-change to Go rebuilds and restarts.
+- **Go engine (`go/`)** — Compiles via `c-shared` + standard Android JNI (`JNI_OnLoad`) into `app/src/main/jniLibs/<abi>/librailyard.so`. Calls answer with JSON. All of them run off the main thread, and the engine reports changes and console output through callbacks.
+- **Console output** — Go collects it for 8 ms before it hands it over, so a guest that prints a lot costs a hundred JNI calls per second and not thousands. When a guest stops, `Console.reset` readies the terminal for the next boot.
+- **Native terminal (`org.connectbot:termlib`)** — ConnectBot’s Compose + `libvterm` terminal emulator with scrollback, pinch-to-zoom, selection + magnifying glass, URL detection, and IME input. `TerminalModeTracker` and `TuiScroll` add swipe scrolling in full-screen programs.
+- **Graphical programs (`DisplayScreen.kt`, `assets/display/`, `go/mobile/display.go`)** — The Display tab of a Debian kernel shows the windows of Wayland and X11 programs. See below.
+- **Per-folder sharing via Android SAF (`SafBridge.kt` + `go/mobile/saf_fs.go`)** — Shared folders use `ACTION_OPEN_DOCUMENT_TREE` with persisted per-folder URI permissions instead of `MANAGE_EXTERNAL_STORAGE`. Metadata uses `DocumentsContract`, while file I/O detaches a real Linux file descriptor so Go’s `virtiofs` reads/writes at native speed.
+- **Background execution (`KernelService`)** — Android foreground service (`specialUse`) that runs while a kernel does, or while one is exported or imported.
 
-## Edit the interface
+## Graphical programs
 
-Run this in the project directory, in a second terminal:
-
-```sh
-wails3 constructor
-```
-
-Constructor opens the view. Press Save and the running application follows.
-
-## Add state or an action
-
-A view pairs with the Go file beside it, such as `views/home.view.json` with
-`views/home.go`. In that file, add a `ui.Property` field of `string`, `bool`, `float64`
-or `[]string` to the type, or a `func() error` method. `wails3 dev` regenerates the
-bindings for you. A `ui.Property` can hold any other type too, for your Go code to use,
-but a view can only bind those four.
-
-`home.message` in a view refers to the `Message` field of `Home`, and `home.greet` to
-its `Greet` method. `views/views_gen.go` and `views/views.manifest.json` are generated,
-so do not edit them.
-
-## Add a view, component or theme
-
-Constructor's Project tab has New view, New component and New theme, and it opens the
-component and theme files for editing. The same three from a terminal:
+In the console of a Debian kernel:
 
 ```sh
-wails3 edit new view settings
-wails3 edit new component stat-tile
-wails3 edit new theme brand
+apt-get update
+apt-get install -y foot && wland foot &                          # Wayland
+apt-get install -y xwayland x11-apps && wland xcalc &            # X11
 ```
 
-A button shows a new view in its own window with `"events": { "click": "open:settings" }`,
-and `main.go` needs no change.
+`wland PROGRAM` starts the program and has the app show the Display tab. The parts are from [wland](https://github.com/pithings/wland) (MIT and MPL-2.0) and [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) (MPL-2.0):
 
-Components and themes are data, so they need no compile: a running `wails3 dev`
-application picks them up and keeps its state. A view pairs with a Go type, so a new
-view rebuilds and restarts it. Put pictures in `views/assets/` for the same reason.
+```
+program → wlandr (Wayland server in the guest) → AF_VSOCK → Go → JNI → WebView (wland's viewer)
+```
 
-## Check it
+- The relay `wlandr` keeps the windows, so programs go on while the tab is closed, and the page gets them again when it comes back.
+- Nothing listens on the network, and the page can load only the app's assets.
+- There is no GPU. Programs draw in software, and only what changed goes to the screen.
+- X11 programs get a finger as touch, which most take as a click. One that watches the mouse only, such as `xeyes`, does not follow it.
+- `./update-wland.sh` fetches another version of both. The relay and the viewer must be of the same release.
+
+## Export and import
+
+Settings → **Export** writes a stopped kernel to one `.tar.zst` file, and **Import** in the list of kernels makes a kernel of it, on this device or another. Published ports and shared folders are not in the file. A Debian kernel's disk has what changed since the Debian image, which every device downloads by itself.
+
+On a computer, to get at the files:
 
 ```sh
-wails3 edit check
-wails3 edit shot --out view.png
+tar --zstd -xSf desk.tar.zst             # vm.json and data.ext4
+sudo mount -o loop,ro data.ext4 /mnt
 ```
-
-`AGENTS.md` explains the project to AI agents, and `wails3 edit list --json` prints
-everything a view can use.
 
 ## Build
 
-```sh
-wails3 build
-```
-
-The application in `bin/` carries its views with it.
-
-## Package
+Requires `ANDROID_HOME` (SDK + NDK), Go 1.27+, and JDK 21 or newer:
 
 ```sh
-wails3 package
+# 1. Build Go native libraries (arm64-v8a and x86_64), again after each change in go/
+./build-go.sh
+
+# 2. Install on a connected device
+./gradlew installRelease   # optimized: judge the speed of the UI by this one
+./gradlew installDebug     # for development, 2-3 times slower
 ```
 
-`build/appicon.png` is the icon on every platform. `formats` in the `darwin`, `windows`
-and `linux` blocks of `wails.yaml` lists what is made, and Constructor's Deploy page sets
-both. For iOS and Android, see [Phones](#phones).
+The release build is signed with the debug key. To publish it, set a key of your own in `app/build.gradle.kts`.
 
-This makes a production build you can hand to someone, in `bin/`:
+## Test
 
-- macOS: `railyard-mobile.app`, signed ad hoc, and `railyard-mobile.dmg`. Try it with `open bin/railyard-mobile.app`.
-  Someone you send it to sees "Not Opened", with only Move to Trash and Done. System
-  Settings > Privacy & Security then lists it with an Open Anyway button, which has not
-  been tested. The real answer is a Developer ID certificate and notarization: put them
-  under `signing` and `notarization` in the `darwin` block of `wails.yaml`, then run
-  `wails3 sign`.
-- Windows: `railyard-mobile.exe`, and an installer made in Go. Both carry the icon and
-  version. NSIS is needed only for what only NSIS does, such as your own installer script.
-- Linux: `.deb`, `.rpm` and Arch packages, which install GTK 4 and WebKitGTK as
-  dependencies, and an AppImage that bundles them. The AppImage can only be made on Linux,
-  and needs an internet connection the first time; if it cannot be made you are told why,
-  and the packages are still there.
+```sh
+./gradlew testDebugUnitTest
+cd go && go vet ./... && go test ./...
+```
 
-The name, version and identifier come from `project` in `wails.yaml`. Everything a build
-generates goes in `.wails/`, which is yours to delete and is not in Git. The icons come
-from `build/appicon.png`, and the disk image's window shows
-`build/darwin/dmg-background.png`.
-
-## Phones
-
-iOS and Android are experimental targets. This project needs no new files for them, because
-Wake generates the Xcode and Gradle projects in `.wails/`. It only has to ask, so open
-Constructor's Deploy page and press **Add** beside iOS or Android, under **Other targets**.
-The Tools page there lists what your computer still needs. iOS takes a Mac with Xcode.
-
-- `wails3 build --targets ios/arm64` makes a `.app` for the iOS Simulator.
-- `wails3 build ios-device` makes an `.ipa`, from the profile that **Add** wrote. A device or
-  the App Store needs a signing identity and a provisioning profile from an Apple Developer
-  account, under `signing` in the `ios` block.
-- `wails3 package --targets android/arm64 --formats aab` makes an unsigned `.aab`. Google Play
-  refuses that, so set up `signing` in the `android` block and use
-  `wails3 sign --targets android/arm64 --formats aab`, which makes a `.signed.aab`.
-
-Uploading to either store is up to you. To try the app on a phone, run
-`wails3 dev --target ios/arm64` or `wails3 dev --target android/arm64`: Constructor's Run, Test
-and Show app work on this computer only.
-
-## Requirements
-
-FluidUI is an experiment: set `WAILS_EXP_FLUIDUI=1` for `wails3` to build and edit this
-project.
-
-It builds against the Wails release in `go.mod`, like any Go dependency. To move to a
-newer FluidUI, update that line with `go get github.com/wailsapp/wails/v3@latest`.
+`RAILYARD_DEBIAN=1 go test ./internal/vm` also boots Debian, and runs a Wayland and an X11 program.

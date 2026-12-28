@@ -1,0 +1,13 @@
+#!/bin/sh
+# Tells the host that the guest is up, and powers off when the host asks.
+here=${0%/*}
+kwbox=/usr/bin/kwbox
+busybox=/run/kw-lower/bin/busybox
+# Each stream to port 1025 carries one line, "ROWS COLUMNS".
+$kwbox vsock listen -d 1025 -- /bin/sh "$here/resize"
+# Each stream to port 1026 gets the kernel's memory statistics.
+$kwbox vsock listen -d 1026 -- $busybox cat /proc/meminfo
+# The host accepts this stream once and closes it to shut the guest down.
+$kwbox vsock open 0=2000 -- $busybox cat > /dev/null
+[ ! -d /run/systemd/system ] || exec systemctl poweroff
+exec $busybox poweroff

@@ -1,0 +1,39 @@
+#!/bin/sh
+# Hands the network that rc has set up to NetworkManager, for when that is
+# installed. A VPN needs it: NetworkManager starts one only on a connection of its
+# own, and rc's default route, with a metric of 0, would win over the VPN's.
+ip="/run/kw-lower/bin/busybox ip"
+[ -d /sys/class/net/eth0 ] || exit 0
+
+# section FAMILY NAME: the address, the gateway and the name server of eth0.
+section() {
+	address=$($ip "$1" -o addr show dev eth0 scope global | sed -n 's/.* inet6\{0,1\} \([^ ]*\).*/\1/p' | head -n 1)
+	gateway=$($ip "$1" route show default | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
+	echo "[$2]"
+	if [ -n "$address" ]; then
+		echo "method=manual"
+		echo "address1=$address${gateway:+,$gateway}"
+	else
+		echo "method=disabled"
+	fi
+}
+
+umask 077
+mkdir -p /run/NetworkManager/system-connections
+{
+	printf '[connection]\nid=eth0\ntype=ethernet\ninterface-name=eth0\n'
+	section -4 ipv4
+	sed -n 's/^nameserver \(.*\)/dns=\1;/p' /etc/resolv.conf | head -n 1
+	section -6 ipv6
+} > /run/NetworkManager/system-connections/railyard.nmconnection
+umask 022
+# NetworkManager adds its own default route, with a metric of 100, and leaves
+# rc's: that one has to come last.
+gateway=$($ip -4 route show default | sed -n 's/^default via \([^ ]*\).*/\1/p' | head -n 1)
+[ -z "$gateway" ] || { $ip route del default && $ip route add default via "$gateway" dev eth0 metric 1024; }
+
+# NetworkManager leaves a device alone until udev has seen it, but not where /sys
+# is read-only, as in a container.
+[ -e /usr/lib/systemd/systemd-udevd ] && exit 0
+mkdir -p /run/systemd/system/NetworkManager.service.d
+printf '[Service]\nReadOnlyPaths=/sys\n' > /run/systemd/system/NetworkManager.service.d/railyard.conf

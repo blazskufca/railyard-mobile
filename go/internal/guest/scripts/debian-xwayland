@@ -1,0 +1,4 @@
+#!/bin/sh
+# The X server that xwayland-satellite finds in its PATH: Debian's, told to
+# draw without the GPU that it would look for.
+exec /usr/bin/Xwayland -shm "$@"

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs in place of a shell when Debian could not be mounted.
+echo "railyard: could not start Debian"
+cat /run/kw-base /run/kw-overlay.msg 2>/dev/null
+exec /bin/busybox halt -f

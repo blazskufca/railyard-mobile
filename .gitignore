@@ -1,5 +1,10 @@
-/bin/
-/.wails/
-/*.png
-/trace.jsonl
-.DS_Store
+.gradle/
+.kotlin/
+build/
+app/build/
+app/src/main/jniLibs/
+local.properties
+*.apk
+*.aab
+*.iml
+.idea/
