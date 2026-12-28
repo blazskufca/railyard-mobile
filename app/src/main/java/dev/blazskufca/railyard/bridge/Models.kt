@@ -34,10 +34,10 @@ enum class KernelState(val label: String) {
     val isActive: Boolean get() = this == Booting || this == Running || this == Stopping
 }
 
-/** A guest port that is published on this device's 127.0.0.1. */
+/** A guest port that is published on this device's 127.0.0.1, or with [lan] for other devices too. */
 @Immutable
 @Serializable
-data class PortSpec(val proto: String, val host: Int, val guest: Int)
+data class PortSpec(val proto: String, val host: Int, val guest: Int, val lan: Boolean = false)
 
 /** A folder of this device, as the URI of a document tree, that the guest mounts. */
 @Immutable
@@ -60,6 +60,8 @@ data class KernelSpec(
     val cpus: Int,
     @SerialName("disk_gib") val diskGiB: Int,
     val network: NetworkMode = NetworkMode.Host,
+    /** Whether the guest and this device reach each other's ports as localhost. */
+    val localhost: Boolean = false,
     val ports: List<PortSpec> = emptyList(),
     val shares: List<ShareSpec> = emptyList(),
     /** Whose password Debian's console asks for, or empty for root without one. */

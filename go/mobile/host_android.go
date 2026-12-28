@@ -32,6 +32,16 @@ func sendDisplayEvent(id string, event int, data []byte) {
 	C.host_on_display_event(cid, C.int(event), unsafe.Pointer(unsafe.SliceData(data)), C.int(len(data)))
 }
 
+func sendRequest(id string, isLink bool, text string) {
+	cid := C.CString(id)
+	defer C.free(unsafe.Pointer(cid))
+	link := C.int(0)
+	if isLink {
+		link = 1
+	}
+	C.host_on_request(cid, link, unsafe.Pointer(unsafe.StringData(text)), C.int(len(text)))
+}
+
 func notifyDownloadProgress(progress float64, done, cancelled bool, errMsg string) {
 	var cerr *C.char
 	if errMsg != "" {

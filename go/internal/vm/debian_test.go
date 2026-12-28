@@ -96,6 +96,12 @@ func TestDebian(t *testing.T) {
 	if got := must(t, m, id, "id -un; pwd; tty; stat -c %U $(tty); stty size; echo $TERM $LANG $HOME $0"); got != "ada\n/home/ada\n/dev/hvc0\nada\n40 120\nxterm-256color C.UTF-8 /home/ada -bash" {
 		t.Errorf("the session of a user: %q", got)
 	}
+	links := make(chan string, 1)
+	m.SetRequestHandler(func(_ string, _ bool, text string) { links <- text })
+	must(t, m, id, "xdg-open https://debian.org")
+	if got := <-links; got != "https://debian.org" {
+		t.Errorf("a user opened %q", got)
+	}
 	stop(t, m, id)
 }
 

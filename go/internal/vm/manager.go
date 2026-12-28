@@ -33,6 +33,7 @@ type Manager struct {
 	onChange    func()
 	shareOpener ShareOpener
 	onShow      func(id string)
+	onRequest   func(id string, isLink bool, text string)
 	// stopTimeout is how long a guest has to shut down before its power goes.
 	stopTimeout time.Duration
 	free        func() int64 // bytes of storage

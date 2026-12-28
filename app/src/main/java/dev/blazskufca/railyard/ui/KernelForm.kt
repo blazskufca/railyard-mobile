@@ -42,6 +42,7 @@ class KernelFormState(private val original: KernelSpec) {
     var cpus by mutableStateOf(original.cpus.toString())
     var disk by mutableStateOf(original.diskGiB.toString())
     var network by mutableStateOf(original.network)
+    var localhost by mutableStateOf(original.localhost)
     var ports by mutableStateOf(formatPorts(original.ports))
     var shares by mutableStateOf(original.shares)
     var user by mutableStateOf(original.user)
@@ -79,6 +80,7 @@ class KernelFormState(private val original: KernelSpec) {
             cpus = wholeNumber(cpus),
             diskGiB = wholeNumber(disk),
             network = network,
+            localhost = localhost && network != NetworkMode.Off,
             ports = if (network == NetworkMode.Off) emptyList() else parsePorts(ports),
             shares = shares,
             user = user.trim(),
@@ -127,13 +129,22 @@ fun KernelFormFields(form: KernelFormState, enabled: Boolean) {
             onCheckedChange = { form.network = if (it) NetworkMode.Host else NetworkMode.Off },
             enabled = enabled,
         )
+        SwitchRow(
+            title = "Share localhost with this phone",
+            checked = form.localhost,
+            onCheckedChange = { form.localhost = it },
+            enabled = enabled && form.network != NetworkMode.Off,
+            help = "Linux and the phone reach each other's ports as localhost. So every app on the phone can reach " +
+                "Linux's private ports too, such as those of a database without a password.",
+        )
         FormField(
             label = "Published ports",
             value = form.ports,
             onValueChange = { form.ports = it },
             enabled = enabled && form.network != NetworkMode.Off,
             placeholder = "8080:80, 5353:53/udp",
-            help = "Optional. Bound on 127.0.0.1 on this device.",
+            help = "Optional. Only this phone reaches them. With lan: before it, as in lan:8022:22, a port is open to " +
+                "every device on the Wi-Fi.",
         )
     }
     SharedFoldersSection(form.shares, enabled, onChange = { form.shares = it })

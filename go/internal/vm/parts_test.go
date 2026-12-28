@@ -12,7 +12,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,43 +20,6 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 )
-
-func TestParsePorts(t *testing.T) {
-	got, err := ParsePorts("8080:80, 5353:53/udp\n22")
-	want := []Port{{"tcp", 8080, 80}, {"udp", 5353, 53}, {"tcp", 22, 22}}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("%v, %v", got, err)
-	}
-	if again, err := ParsePorts(FormatPorts(got)); err != nil || !reflect.DeepEqual(again, want) {
-		t.Errorf("formatted and read again: %v, %v", again, err)
-	}
-	for _, bad := range []string{"0:80", "80:0", "70000:1", "a:b", "80/sctp", "1:2:3", ":80", "80:"} {
-		if got, err := ParsePorts(bad); err == nil {
-			t.Errorf("%q is %v", bad, got)
-		}
-	}
-}
-
-func TestParseShares(t *testing.T) {
-	text := "/home/me/a b:/mnt/a\n\n /srv/x:y:/mnt/y:rw \n/etc:/mnt/etc:ro"
-	want := []Share{
-		{Host: "/home/me/a b", Guest: "/mnt/a", Writable: true},
-		{Host: "/srv/x:y", Guest: "/mnt/y", Writable: true},
-		{Host: "/etc", Guest: "/mnt/etc", Writable: false},
-	}
-	got, err := ParseShares(text)
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("%v, %v", got, err)
-	}
-	if again, err := ParseShares(FormatShares(got)); err != nil || !reflect.DeepEqual(again, want) {
-		t.Errorf("formatted and read again: %v, %v", again, err)
-	}
-	for _, bad := range []string{"/home", ":/mnt", "/home:"} {
-		if got, err := ParseShares(bad); err == nil {
-			t.Errorf("%q is %v", bad, got)
-		}
-	}
-}
 
 func TestValidate(t *testing.T) {
 	good := Defaults(BusyBox)
@@ -82,8 +44,9 @@ func TestValidate(t *testing.T) {
 		"CPUs":                 func(s *Spec) { s.CPUs = 17 },
 		"disk":                 func(s *Spec) { s.DiskGiB = 1 },
 		"network":              func(s *Spec) { s.Network = "" },
-		"port without network": func(s *Spec) { s.Network, s.Ports = NetworkOff, []Port{{"tcp", 1, 1}} },
-		"port twice":           func(s *Spec) { s.Ports = []Port{{"tcp", 1, 1}, {"tcp", 1, 2}} },
+		"localhost alone":      func(s *Spec) { s.Network, s.Localhost = NetworkInternet, true },
+		"port without network": func(s *Spec) { s.Network, s.Ports = NetworkOff, []Port{{"tcp", 1, 1, false}} },
+		"port twice":           func(s *Spec) { s.Ports = []Port{{"tcp", 1, 1, false}, {"tcp", 1, 2, false}} },
 		"relative share":       func(s *Spec) { s.Shares = []Share{{Host: "home", Guest: "/mnt"}} },
 		"share over the root":  func(s *Spec) { s.Shares = []Share{{Host: "/home", Guest: "/"}} },
 		"share with a command": func(s *Spec) { s.Shares = []Share{{Host: "/home", Guest: "/mnt/$(id)"}} },

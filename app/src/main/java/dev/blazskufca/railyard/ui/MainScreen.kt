@@ -123,6 +123,7 @@ private fun KernelsScreen(
     val transfer by viewModel.transfer.collectAsStateWithLifecycle()
     val keepAwake by viewModel.keepAwake.collectAsStateWithLifecycle()
     val lowStorage by viewModel.lowStorage.collectAsStateWithLifecycle()
+    val interruption by viewModel.interruption.collectAsStateWithLifecycle()
     val selectedTab by viewModel.tab.collectAsStateWithLifecycle()
     val tabs = remember(current?.spec?.guest) { current?.let { DetailTab.of(it.spec.guest) }.orEmpty() }
     val tab = if (selectedTab in tabs) selectedTab else DetailTab.Console
@@ -206,6 +207,10 @@ private fun KernelsScreen(
                 NotificationBanner(isVisible = !hidesBars)
                 if (!hidesBars) {
                     lowStorage?.let { StorageBanner(free = it, stopSpace = engine.stopSpace) }
+                    interruption?.let { (ids, reason) ->
+                        val interrupted = kernels.filter { it.id in ids }
+                        if (interrupted.isNotEmpty()) InterruptionBanner(interrupted, reason, viewModel)
+                    }
                 }
                 download?.let {
                     val title = "Downloading Debian (${formatBytes(engine.imageBytes)})"
@@ -531,9 +536,14 @@ private fun NotificationBanner(isVisible: Boolean) {
         modifier = Modifier.bannerPadding(),
     ) {
         TextButton(onClick = { request.launch(permission) }) { Text("Allow") }
-        IconButton(onClick = { isNeeded = false }) {
-            Icon(painterResource(R.drawable.ic_close), contentDescription = "Dismiss", Modifier.size(18.dp))
-        }
+        DismissButton { isNeeded = false }
+    }
+}
+
+@Composable
+private fun DismissButton(onClick: () -> Unit) {
+    IconButton(onClick) {
+        Icon(painterResource(R.drawable.ic_close), contentDescription = "Dismiss", Modifier.size(18.dp))
     }
 }
 
@@ -544,6 +554,19 @@ private fun StorageBanner(free: Long, stopSpace: Long) {
             "running kernels are shut down to protect their disks.",
         Modifier.bannerPadding(),
     )
+}
+
+@Composable
+private fun InterruptionBanner(kernels: List<KernelInfo>, reason: String?, viewModel: RailyardViewModel) {
+    MessageCard(
+        text = listOfNotNull("Android ended the app while it ran ${kernels.joinToString { it.name }}", reason)
+            .joinToString(": ", postfix = "."),
+        icon = R.drawable.ic_warning,
+        modifier = Modifier.bannerPadding(),
+    ) {
+        TextButton(onClick = { kernels.forEach { viewModel.start(it.id) } }) { Text("Start again") }
+        DismissButton(viewModel::dismissInterruption)
+    }
 }
 
 private fun Modifier.bannerPadding() = padding(horizontal = 16.dp, vertical = 6.dp)

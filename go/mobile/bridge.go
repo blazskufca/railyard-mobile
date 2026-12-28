@@ -109,6 +109,7 @@ func railyard_init(cdir *C.char) *C.char {
 		})
 	}
 	m.SetShowHandler(func(id string) { sendDisplayEvent(id, displayWanted, nil) })
+	m.SetRequestHandler(sendRequest)
 	manager = m
 	e := engine{ImageBytes: vm.ImageBytes, StopSpace: vm.StopSpace, Defaults: map[vm.Guest]vm.Spec{}}
 	for _, g := range []vm.Guest{vm.BusyBox, vm.Debian} {

@@ -7,19 +7,19 @@ import org.junit.Test
 class FormattingTest {
     @Test
     fun `ports survive a round trip`() {
-        val ports = parsePorts("8080:80, 5353:53/UDP\n22")
+        val ports = parsePorts("8080:80, LAN:5353:53/UDP\n22")
         assertEquals(
-            listOf(PortSpec("tcp", 8080, 80), PortSpec("udp", 5353, 53), PortSpec("tcp", 22, 22)),
+            listOf(PortSpec("tcp", 8080, 80), PortSpec("udp", 5353, 53, lan = true), PortSpec("tcp", 22, 22)),
             ports,
         )
-        assertEquals("8080:80, 5353:53/udp, 22:22", formatPorts(ports))
+        assertEquals("8080:80, lan:5353:53/udp, 22:22", formatPorts(ports))
         assertEquals(ports, parsePorts(formatPorts(ports)))
         assertEquals(emptyList<PortSpec>(), parsePorts(" , "))
     }
 
     @Test
     fun `bad ports are refused`() {
-        for (bad in listOf("a", "80:", ":80", "1:2:3", "80/icmp", "80/tcp/udp", "0", "65536", "80:99999999999")) {
+        for (bad in listOf("a", "80:", ":80", "1:2:3", "80/icmp", "80/tcp/udp", "lan:", "wan:80", "0", "65536", "80:99999999999")) {
             assertThrows(bad, IllegalArgumentException::class.java) { parsePorts(bad) }
         }
     }

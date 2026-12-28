@@ -53,6 +53,7 @@ class RailyardViewModel : ViewModel() {
     val transfer = engine.transfer
     val keepAwake = engine.keepAwake
     val lowStorage = engine.lowStorage
+    val interruption = engine.interruption
 
     private val _tab = MutableStateFlow(DetailTab.Console)
     val tab: StateFlow<DetailTab> = _tab.asStateFlow()
@@ -151,6 +152,8 @@ class RailyardViewModel : ViewModel() {
     }
 
     fun cancelDownload() = engine.cancelDownload()
+
+    fun dismissInterruption() = engine.dismissInterruption()
 
     fun setKeepAwake(keepAwake: Boolean) = engine.setKeepAwake(keepAwake)
 

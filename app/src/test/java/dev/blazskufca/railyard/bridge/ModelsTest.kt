@@ -20,6 +20,7 @@ class ModelsTest {
         assertEquals(KernelState.Running, kernel.state)
         assertEquals(listOf(PortSpec("udp", 5353, 53)), kernel.spec.ports)
         assertFalse("Go leaves false out", kernel.spec.shares.single().writable)
+        assertFalse("as in a kernel from before there was the setting", kernel.spec.localhost)
         assertEquals(0.25f, kernel.memory!!.usedFraction)
     }
 
@@ -43,7 +44,7 @@ class ModelsTest {
             created = "0001-01-01T00:00:00Z",
         )
         assertEquals(
-            """{"id":"","name":"a","guest":"busybox","memory_mib":256,"cpus":1,"disk_gib":4,"network":"host",""" +
+            """{"id":"","name":"a","guest":"busybox","memory_mib":256,"cpus":1,"disk_gib":4,"network":"host","localhost":false,""" +
                 """"ports":[],"shares":[],"user":"","created":"0001-01-01T00:00:00Z"}""",
             BridgeJson.encodeToString(spec),
         )

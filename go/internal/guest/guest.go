@@ -18,6 +18,7 @@ const (
 	ResizePort  = 1025    // the host opens it to send "ROWS COLUMNS\n"
 	MemoryPort  = 1026    // the host opens it to read /proc/meminfo
 	ShowPort    = 1027    // the guest names the port here that has the display to show
+	RequestPort = 1028    // the guest opens it to send "xdg-open LINK" or "notify TEXT"
 	DisplayPort = 1 << 16 // the first of those: a wland relay opens the one of its user
 )
 
@@ -120,6 +121,8 @@ func BusyBox(hostname string, mounts []Mount) map[string][]byte {
 	files := common(mounts)
 	files["etc/hostname"] = []byte(hostname + "\n")
 	files["etc/inittab"] = fmt.Appendf(nil, inittab, "::sysinit:/kw/lib/sysinit", "-/bin/sh")
+	files["usr/bin/notify"] = script("request")
+	files["usr/bin/xdg-open"] = script("request")
 	return files
 }
 
@@ -144,6 +147,8 @@ func Debian(hostname, user string, mounts []Mount) map[string][]byte {
 	files["kw/layer/usr/local/sbin/kw-init"] = script("debian-init")
 	files["kw/layer/usr/local/bin/"] = nil
 	files["kw/layer/usr/local/bin/wland"] = script("debian-wland")
+	files["kw/layer/usr/local/bin/notify"] = script("request")
+	files["kw/layer/usr/local/bin/xdg-open"] = script("request")
 	files["kw/layer/usr/lib/railyard/"] = nil
 	files["kw/layer/usr/lib/railyard/wlandr"] = relay
 	files["kw/layer/usr/lib/railyard/xwayland-satellite"] = satellite

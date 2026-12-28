@@ -33,11 +33,12 @@ const (
 	NetworkHost     NetworkMode = "host"     // also the LAN and this computer's localhost
 )
 
-// Port publishes a guest port on 127.0.0.1.
+// Port publishes a guest port on 127.0.0.1, or on every IPv4 address of this device.
 type Port struct {
 	Proto string `json:"proto"` // tcp or udp
 	Host  uint16 `json:"host"`
 	Guest uint16 `json:"guest"`
+	LAN   bool   `json:"lan,omitempty"`
 }
 
 func (p Port) String() string { return fmt.Sprintf("%d:%d/%s", p.Host, p.Guest, p.Proto) }
@@ -60,6 +61,7 @@ type Spec struct {
 	CPUs      int         `json:"cpus"`
 	DiskGiB   int         `json:"disk_gib"`
 	Network   NetworkMode `json:"network"`
+	Localhost bool        `json:"localhost,omitempty"` // the guest and this device reach each other's ports there
 	Ports     []Port      `json:"ports,omitempty"`
 	Shares    []Share     `json:"shares,omitempty"`
 	User      string      `json:"user,omitempty"` // whose password Debian's console asks for, instead of being root's
@@ -149,6 +151,9 @@ func (s Spec) Validate() error {
 	default:
 		bad("network", "unknown network mode %q", s.Network)
 	}
+	if s.Localhost && s.Network != NetworkHost {
+		bad("network", "a shared localhost needs the local network")
+	}
 	ports := map[string]bool{}
 	for _, p := range s.Ports {
 		if (p.Proto != "tcp" && p.Proto != "udp") || p.Host == 0 || p.Guest == 0 {
@@ -186,81 +191,4 @@ func (s Spec) Validate() error {
 		bad("image", "it was made on a Debian image that this version of Railyard does not have; a newer version may")
 	}
 	return errors.Join(errs...)
-}
-
-// ParsePorts reads ports as "8080:80, 5353:53/udp". A lone number is the
-// same port on both sides.
-func ParsePorts(text string) ([]Port, error) {
-	var ports []Port
-	for _, f := range fields(text) {
-		p := Port{Proto: "tcp"}
-		spec, proto, ok := strings.Cut(f, "/")
-		if ok {
-			p.Proto = strings.ToLower(proto)
-		}
-		host, guest, ok := strings.Cut(spec, ":")
-		if !ok {
-			guest = host
-		}
-		var err error
-		if p.Host, err = port(host); err == nil {
-			p.Guest, err = port(guest)
-		}
-		if err != nil || (p.Proto != "tcp" && p.Proto != "udp") {
-			return nil, fmt.Errorf("port %q must look like 8080:80 or 5353:53/udp", f)
-		}
-		ports = append(ports, p)
-	}
-	return ports, nil
-}
-
-// FormatPorts is what ParsePorts reads.
-func FormatPorts(ports []Port) string {
-	var out []string
-	for _, p := range ports {
-		s := fmt.Sprintf("%d:%d", p.Host, p.Guest)
-		if p.Proto != "tcp" {
-			s += "/" + p.Proto
-		}
-		out = append(out, s)
-	}
-	return strings.Join(out, ", ")
-}
-
-// ParseShares reads one folder a line, as "/home/me/src:/mnt/src" with ":ro"
-// after it for one that the guest may only read.
-func ParseShares(text string) ([]Share, error) {
-	var shares []Share
-	for line := range strings.Lines(text) {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		s := Share{Writable: true}
-		rest := strings.TrimSuffix(line, ":rw")
-		if r, ok := strings.CutSuffix(line, ":ro"); ok {
-			rest, s.Writable = r, false
-		}
-		// The host's path may hold a colon; the guest's may not.
-		i := strings.LastIndex(rest, ":")
-		if i <= 0 || i == len(rest)-1 {
-			return nil, fmt.Errorf("shared folder %q must look like /home/me/src:/mnt/src or /home/me/src:/mnt/src:ro", line)
-		}
-		s.Host, s.Guest = rest[:i], rest[i+1:]
-		shares = append(shares, s)
-	}
-	return shares, nil
-}
-
-// FormatShares is what ParseShares reads.
-func FormatShares(shares []Share) string {
-	var out []string
-	for _, s := range shares {
-		line := s.Host + ":" + s.Guest
-		if !s.Writable {
-			line += ":ro"
-		}
-		out = append(out, line)
-	}
-	return strings.Join(out, "\n")
 }

@@ -1,8 +1,10 @@
 package dev.blazskufca.railyard.service
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
+import android.os.Process
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.content.edit
@@ -11,6 +13,7 @@ import dev.blazskufca.railyard.bridge.EngineInfo
 import dev.blazskufca.railyard.bridge.FolderAccess
 import dev.blazskufca.railyard.bridge.KernelInfo
 import dev.blazskufca.railyard.bridge.KernelSpec
+import dev.blazskufca.railyard.bridge.KernelState
 import dev.blazskufca.railyard.bridge.NativeBridge
 import dev.blazskufca.railyard.bridge.NeedsImageException
 import dev.blazskufca.railyard.bridge.ShareSpec
@@ -71,6 +74,8 @@ data class Work(val kernels: Int = 0, val tasks: List<String> = emptyList(), val
 object RailyardEngine : NativeBridge.Listener {
     private const val TAG = "RailyardEngine"
     private const val KEEP_AWAKE = "keep_awake"
+    private const val RUNNING = "running"
+    private const val PROCESS = "process"
     private const val LOW_STORAGE = 1L shl 30
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -99,6 +104,11 @@ object RailyardEngine : NativeBridge.Listener {
     /** How many bytes of storage are free, if that is little. */
     val lowStorage: StateFlow<Long?> = _lowStorage.asStateFlow()
 
+    private val _interruption = MutableStateFlow<Interruption?>(null)
+
+    /** Set at the start if Android ended the app while kernels ran, until the user has decided about them. */
+    val interruption: StateFlow<Interruption?> = _interruption.asStateFlow()
+
     val work: StateFlow<Work> = combine(download, transfer, kernels, keepAwake) { _, _, _, _ -> currentWork() }
         .stateIn(scope, SharingStarted.Eagerly, Work())
 
@@ -123,6 +133,10 @@ object RailyardEngine : NativeBridge.Listener {
                 NativeBridge.listener = this@RailyardEngine // which loads the native library
                 val dataDir = File(appContext.filesDir, "railyard").apply { mkdirs() }
                 val info = NativeBridge.init(dataDir.absolutePath)
+                val ran = preferences.getStringSet(RUNNING, null).orEmpty() // before refresh() replaces it
+                if (ran.isNotEmpty()) {
+                    _interruption.value = Interruption(ran, appContext.exitReason(preferences.getInt(PROCESS, 0)))
+                }
                 refresh()
                 _state.value = EngineState.Ready(info)
             } catch (e: BridgeException) {
@@ -154,6 +168,10 @@ object RailyardEngine : NativeBridge.Listener {
     fun setKeepAwake(keepAwake: Boolean) {
         _keepAwake.value = keepAwake
         preferences.edit { putBoolean(KEEP_AWAKE, keepAwake) }
+    }
+
+    fun dismissInterruption() {
+        _interruption.value = null
     }
 
     @SuppressLint("UsableSpace") // the caches that Android could clear are of no use to a disk that grows
@@ -236,6 +254,7 @@ object RailyardEngine : NativeBridge.Listener {
     /** Boots a kernel, or downloads the image that it needs and boots it then. */
     suspend fun start(id: String) = change {
         session(id) // before the first output
+        _interruption.update { it?.copy(kernelIds = it.kernelIds - id) }
         try {
             NativeBridge.start(id)
         } catch (_: NeedsImageException) {
@@ -282,7 +301,15 @@ object RailyardEngine : NativeBridge.Listener {
     /** One at a time, so that an older list never replaces a newer one. */
     private suspend fun refresh() = refreshing.withLock {
         _kernels.value = NativeBridge.list()
+        rememberRunning()
         checkStorage()
+    }
+
+    /** For the next start, in case Android ends the app. Nothing is written if nothing changed. */
+    private fun rememberRunning() = preferences.edit {
+        val running = kernels.value.filter { it.state == KernelState.Booting || it.state == KernelState.Running }
+        putStringSet(RUNNING, running.map { it.id }.toSet())
+        putInt(PROCESS, Process.myPid())
     }
 
     private suspend fun releaseUnusedFolders(shares: List<ShareSpec>) = withContext(Dispatchers.IO) {
@@ -305,6 +332,15 @@ object RailyardEngine : NativeBridge.Listener {
             _displayRequests.trySend(kernelId)
         } else {
             displays[kernelId]?.receive(event, record)
+        }
+    }
+
+    override fun onRequest(kernelId: String, isLink: Boolean, text: String) {
+        val kernel = kernels.value.find { it.id == kernelId } ?: return
+        try {
+            appContext.answerRequest(kernel, isLink, text)
+        } catch (_: ActivityNotFoundException) {
+            _errors.trySend("No app on this phone opens $text")
         }
     }
 

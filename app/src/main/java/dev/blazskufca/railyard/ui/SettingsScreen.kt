@@ -91,7 +91,7 @@ fun SettingsScreen(
                         icon = R.drawable.ic_upload,
                         title = "Export",
                         help = "One file with the settings and the disk, to keep or to import on another device. " +
-                            "Published ports and shared folders are not in it.",
+                            "Published ports, a shared localhost and shared folders are not in it.",
                         onClick = { exportPicker.launch("${spec.name}.tar.zst") },
                         enabled = enabled && canExport,
                     )

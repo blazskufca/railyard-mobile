@@ -198,11 +198,15 @@ func (m *Manager) boot(ctx context.Context, vm *machine, r *run, spec Spec) (err
 		}
 		closing(leave)
 		for _, p := range spec.Ports {
-			if err := network.Publish(p.Proto, fmt.Sprintf("127.0.0.1:%d", p.Host), p.Guest); err != nil {
+			address := "127.0.0.1"
+			if p.LAN {
+				address = "0.0.0.0"
+			}
+			if err := network.Publish(p.Proto, fmt.Sprintf("%s:%d", address, p.Host), p.Guest); err != nil {
 				return fmt.Errorf("port %d on this computer is not available: %w", p.Host, err)
 			}
 		}
-		config.Network = network
+		config.Network, config.Loopback = network, spec.Localhost
 		// A company's proxy may sign TLS with an authority of its own.
 		config.Certificates, _ = roomette.HostCertificates()
 	}
@@ -220,6 +224,7 @@ func (m *Manager) boot(ctx context.Context, vm *machine, r *run, spec Spec) (err
 	if err != nil {
 		return err
 	}
+	helpers.Go(func() { m.awaitRequests(ctx, vm, sockets) })
 	vm.setSockets(sockets)
 	helpers.Go(func() { m.awaitShow(vm, show) })
 	closing(func() { vm.setSockets(nil) })

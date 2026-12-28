@@ -10,23 +10,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
 )
-
-func fields(text string) []string {
-	return strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' })
-}
-
-func port(s string) (uint16, error) {
-	n, err := strconv.ParseUint(s, 10, 16)
-	if err == nil && n == 0 {
-		err = errors.New("port 0")
-	}
-	return uint16(n), err
-}
 
 // ErrInUse is Open's error while another railyard has the data directory.
 var ErrInUse = errors.New("another railyard is already running")

@@ -38,6 +38,7 @@ object NativeBridge {
         fun onStateChanged()
         fun onConsoleData(kernelId: String, data: ByteArray)
         fun onDisplayEvent(kernelId: String, event: DisplayEvent, record: ByteArray?)
+        fun onRequest(kernelId: String, isLink: Boolean, text: String)
         fun onDownloadProgress(progress: Double, done: Boolean, cancelled: Boolean, error: String?)
         fun onTransferProgress(progress: Double)
     }
@@ -141,6 +142,11 @@ object NativeBridge {
     @JvmStatic
     fun onDisplayEvent(kernelId: String, event: Int, record: ByteArray?) {
         listener?.onDisplayEvent(kernelId, DisplayEvent.entries[event], record)
+    }
+
+    @JvmStatic
+    fun onRequest(kernelId: String, isLink: Boolean, text: ByteArray) {
+        listener?.onRequest(kernelId, isLink, text.decodeToString())
     }
 
     @JvmStatic

@@ -30,7 +30,7 @@ var ErrDamaged = errors.New("this file is damaged or incomplete")
 // maxSpecBytes is far more than any vm.json has.
 const maxSpecBytes = 1 << 20
 
-// Export writes a stopped kernel to w. Its published ports and shared folders
+// Export writes a stopped kernel to w. Its ports, localhost and shared folders
 // stay out: they are this device's. progress gets how much is done, from 0 to 1.
 func (m *Manager) Export(ctx context.Context, id string, w io.Writer, progress func(float64)) error {
 	vm, err := m.findReadable(id)
@@ -47,7 +47,7 @@ func (m *Manager) Export(ctx context.Context, id string, w io.Writer, progress f
 		return err
 	}
 	defer disk.Close()
-	spec.ID, spec.Ports, spec.Shares = "", nil, nil
+	spec.ID, spec.Localhost, spec.Ports, spec.Shares = "", false, nil, nil
 
 	// Half of the CPUs, so that the app and running kernels keep some.
 	z, err := zstd.NewWriter(w,
@@ -113,7 +113,7 @@ func (m *Manager) Import(ctx context.Context, r io.Reader, progress func(float64
 	if err != nil {
 		return Info{}, err
 	}
-	spec.Name, spec.Ports, spec.Shares = m.freeName(spec.Name), nil, nil
+	spec.Name, spec.Localhost, spec.Ports, spec.Shares = m.freeName(spec.Name), false, nil, nil
 	spec.nameImage()
 	return m.add(spec, func(disk string) error {
 		f, err := os.OpenFile(disk, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)

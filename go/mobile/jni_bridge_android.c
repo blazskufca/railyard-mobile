@@ -38,6 +38,7 @@ static jclass g_bridge_cls = NULL;
 static jmethodID g_on_state_changed = NULL;
 static jmethodID g_on_console_data = NULL;
 static jmethodID g_on_display_event = NULL;
+static jmethodID g_on_request = NULL;
 static jmethodID g_on_download_progress = NULL;
 static jmethodID g_on_transfer_progress = NULL;
 static jmethodID g_saf_call = NULL;
@@ -94,6 +95,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     g_on_state_changed = (*env)->GetStaticMethodID(env, g_bridge_cls, "onStateChanged", "()V");
     g_on_console_data = (*env)->GetStaticMethodID(env, g_bridge_cls, "onConsoleData", "(Ljava/lang/String;[B)V");
     g_on_display_event = (*env)->GetStaticMethodID(env, g_bridge_cls, "onDisplayEvent", "(Ljava/lang/String;I[B)V");
+    g_on_request = (*env)->GetStaticMethodID(env, g_bridge_cls, "onRequest", "(Ljava/lang/String;Z[B)V");
     g_on_download_progress = (*env)->GetStaticMethodID(env, g_bridge_cls, "onDownloadProgress", "(DZZLjava/lang/String;)V");
     g_on_transfer_progress = (*env)->GetStaticMethodID(env, g_bridge_cls, "onTransferProgress", "(D)V");
     g_saf_call = (*env)->GetStaticMethodID(env, g_bridge_cls, "safCall",
@@ -101,7 +103,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     g_saf_open_fd = (*env)->GetStaticMethodID(env, g_bridge_cls, "safOpenFd",
         "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)I");
 
-    if (!g_on_state_changed || !g_on_console_data || !g_on_display_event ||
+    if (!g_on_state_changed || !g_on_console_data || !g_on_display_event || !g_on_request ||
         !g_on_download_progress || !g_on_transfer_progress || !g_saf_call || !g_saf_open_fd) {
         LOGE("GetStaticMethodID failed on NativeBridge");
         return JNI_ERR;
@@ -135,19 +137,28 @@ void host_on_console_data(const char *id, const void *data, int len) {
     clear_exception(env);
 }
 
-void host_on_display_event(const char *id, int event, const void *data, int len) {
+// For a method that takes a kernel's ID, an int or boolean, and bytes. data may be NULL.
+static void call_with_bytes(jmethodID method, const char *id, int value, const void *data, int len) {
     JNIEnv *env = thread_env();
-    if (!env || !g_bridge_cls || !g_on_display_event) return;
+    if (!env || !g_bridge_cls || !method) return;
     if ((*env)->PushLocalFrame(env, 8) == 0) {
         jstring jid = (*env)->NewStringUTF(env, id ? id : "");
         jbyteArray arr = data ? (*env)->NewByteArray(env, len) : NULL;
         if (jid && (arr || !data)) {
             if (arr) (*env)->SetByteArrayRegion(env, arr, 0, len, (const jbyte *)data);
-            (*env)->CallStaticVoidMethod(env, g_bridge_cls, g_on_display_event, jid, (jint)event, arr);
+            (*env)->CallStaticVoidMethod(env, g_bridge_cls, method, jid, value, arr);
         }
         (*env)->PopLocalFrame(env, NULL);
     }
     clear_exception(env);
+}
+
+void host_on_display_event(const char *id, int event, const void *data, int len) {
+    call_with_bytes(g_on_display_event, id, event, data, len);
+}
+
+void host_on_request(const char *id, int is_link, const void *text, int len) {
+    call_with_bytes(g_on_request, id, is_link, text, len);
 }
 
 void host_on_download_progress(double progress, int done, int cancelled, const char *err_msg) {

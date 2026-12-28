@@ -295,9 +295,9 @@ func freePort(t *testing.T) uint16 {
 func TestNetwork(t *testing.T) {
 	t.Parallel()
 	m := open(t, t.TempDir())
-	port := freePort(t)
+	port, lanPort := freePort(t), freePort(t)
 	server := create(t, m, "server", func(s *Spec) {
-		s.Network, s.Ports = NetworkInternet, []Port{{"tcp", port, 8000}}
+		s.Network, s.Ports = NetworkInternet, []Port{{"tcp", port, 8000, false}, {"tcp", lanPort, 8000, true}}
 	}).ID
 	peer := create(t, m, "peer", func(s *Spec) { s.Network = NetworkInternet }).ID
 	start(t, m, server)
@@ -325,9 +325,20 @@ func TestNetwork(t *testing.T) {
 		t.Errorf("the published port sent %q", got)
 	}
 
+	// Another address of this computer, as other devices would use.
+	for port, reached := range map[uint16]bool{port: false, lanPort: true} {
+		conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.2:%d", port))
+		if (err == nil) != reached {
+			t.Errorf("port %d from the network: %v", port, err)
+		}
+		if err == nil {
+			conn.Close()
+		}
+	}
+
 	// A second kernel with the port fails with a reason, and only it.
 	other := create(t, m, "other", func(s *Spec) {
-		s.Network, s.Ports = NetworkInternet, []Port{{"tcp", port, 80}}
+		s.Network, s.Ports = NetworkInternet, []Port{{"tcp", port, 80, false}}
 	}).ID
 	if err := m.Start(other); err != nil {
 		t.Fatal(err)
@@ -377,6 +388,70 @@ func TestNetworkModes(t *testing.T) {
 		if got := strings.Contains(links, "eth0"); got != (mode != NetworkOff) {
 			t.Errorf("mode %s has the devices %q", mode, links)
 		}
+	}
+}
+
+func TestLocalhost(t *testing.T) {
+	t.Parallel()
+	here, there := freePort(t), freePort(t)
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", here))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	m := open(t, t.TempDir())
+	for name, shared := range map[string]bool{"alone": false, "shared": true} {
+		id := create(t, m, name, func(s *Spec) { s.Network, s.Localhost = NetworkHost, shared }).ID
+		start(t, m, id)
+		if _, status := sh(t, m, id, fmt.Sprintf("nc -w 3 127.0.0.1 %d < /dev/null", here)); (status == 0) != shared {
+			t.Errorf("%s: nc to this computer's port exited with %d", name, status)
+		}
+		must(t, m, id, fmt.Sprintf("{ nc -l -s 127.0.0.1 -p %d > /dev/null 2>&1 & }", there))
+		reached := false
+		for end := time.Now().Add(3 * time.Second); !reached && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", there))
+			if reached = err == nil; reached {
+				conn.Close()
+			}
+		}
+		if reached != shared {
+			t.Errorf("%s: the guest's port is reached: %v", name, reached)
+		}
+		stop(t, m, id)
+	}
+}
+
+func TestRequests(t *testing.T) {
+	t.Parallel()
+	m := open(t, t.TempDir())
+	requests := make(chan string, 8)
+	m.SetRequestHandler(func(id string, isLink bool, text string) { requests <- fmt.Sprint(id, isLink, text) })
+	id := create(t, m, "asks", nil).ID
+	start(t, m, id)
+
+	raw := "/usr/bin/kwbox vsock open 1=1028 -- echo "
+	if _, status := sh(t, m, id, "xdg-open /etc/passwd"); status != 2 {
+		t.Errorf("xdg-open of a file exits with %d", status)
+	}
+	for _, bad := range []string{"xdg-open", "notify", "xdg-open file:///etc/passwd", "xdg-open 'intent://x#Intent;end'", "xdg-open 'https://a b'"} {
+		must(t, m, id, "until "+raw+bad+" 2> /dev/null; do sleep 0.1; done")
+	}
+	for command, want := range map[string]string{
+		"xdg-open 'https://example.com/?a=b&c=$d'": "truehttps://example.com/?a=b&c=$d",
+		`notify "two  words" 'and
+a "line" ✓'`: "falsetwo  words and\na \"line\" ✓",
+	} {
+		must(t, m, id, "until "+command+" 2> /dev/null; do sleep 0.1; done")
+		if out, status := sh(t, m, id, "notify again"); status != 1 || !strings.Contains(out, "too soon") {
+			t.Errorf("right after %q, notify exits with %d: %s", command, status, out)
+		}
+		if got := <-requests; got != id+want {
+			t.Errorf("%q asked for %q", command, got)
+		}
+	}
+	stop(t, m, id)
+	if len(requests) > 0 {
+		t.Errorf("also asked for %q", <-requests)
 	}
 }
 
