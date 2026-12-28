@@ -59,6 +59,8 @@ data class KernelSpec(
     val network: NetworkMode = NetworkMode.Host,
     val ports: List<PortSpec> = emptyList(),
     val shares: List<ShareSpec> = emptyList(),
+    /** Whose password Debian's console asks for, or empty for root without one. */
+    val user: String = "",
     val created: String,
 )
 

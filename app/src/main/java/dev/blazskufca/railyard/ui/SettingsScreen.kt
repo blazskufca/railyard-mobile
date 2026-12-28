@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.blazskufca.railyard.bridge.GuestType
 import dev.blazskufca.railyard.bridge.KernelSpec
 import dev.blazskufca.railyard.bridge.formatBytes
 
@@ -57,6 +58,7 @@ fun SettingsScreen(
     ) {
         if (isActive) MessageCard("Stop the kernel to change its settings or shared folders.")
         NameField(form, editable)
+        if (spec.guest == GuestType.Debian) UserField(form, editable)
         KernelFormFields(form, editable)
         form.error?.let { ErrorCard(it) }
         Button(

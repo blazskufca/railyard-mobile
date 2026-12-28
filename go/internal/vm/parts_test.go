@@ -82,6 +82,9 @@ func TestValidate(t *testing.T) {
 		"share with a command": func(s *Spec) { s.Shares = []Share{{Host: "/home", Guest: "/mnt/$(id)"}} },
 		"share with a space":   func(s *Spec) { s.Shares = []Share{{Host: "/home", Guest: "/mnt/a b"}} },
 		"share that goes up":   func(s *Spec) { s.Shares = []Share{{Host: "/home", Guest: "/mnt/../etc"}} },
+		"user of BusyBox":      func(s *Spec) { s.User = "ada" },
+		"user with a command":  func(s *Spec) { s.Guest, s.MemoryMiB, s.User = Debian, 256, "$(id)" },
+		"user that is an ID":   func(s *Spec) { s.Guest, s.MemoryMiB, s.User = Debian, 256, "1000" },
 		"shares at one place":  func(s *Spec) { s.Shares = []Share{{Host: "/a", Guest: "/mnt"}, {Host: "/b", Guest: "/mnt"}} },
 	} {
 		s := good

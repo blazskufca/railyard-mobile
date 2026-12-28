@@ -1,3 +1,6 @@
 #!/bin/sh
+# Gives the console the size "ROWS COLUMNS" from stdin, and keeps it for
+# debian-shell: the console loses it when systemd starts the login again.
 read -r rows cols || exit 0
+echo "$rows $cols" > /run/railyard-size
 exec /run/kw-lower/bin/busybox stty -F /dev/hvc0 rows "$rows" cols "$cols"

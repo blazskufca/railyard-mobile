@@ -90,17 +90,18 @@ if ! running; then
 	done
 fi
 
-# Has the app show the Display tab, with this user's windows.
-/usr/bin/kwbox vsock open 1=1027 -- $busybox echo $port 2> /dev/null
-
-# What makes the toolkits pick Wayland, and draw without a GPU.
-export WAYLAND_DISPLAY=$display XDG_SESSION_TYPE=wayland
 # The relay took a free X display, which it names here soon after it has its socket.
 tries=20
 until [ -s "$runtime/$display.x11" ] || [ $tries = 0 ]; do
 	tries=$((tries - 1))
 	sleep 0.1
 done
+
+# Has the app show the Display tab, with this user's windows.
+/usr/bin/kwbox vsock open 1=1027 -- $busybox echo $port 2> /dev/null
+
+# What makes the toolkits pick Wayland, and draw without a GPU.
+export WAYLAND_DISPLAY=$display XDG_SESSION_TYPE=wayland
 DISPLAY=$(cat "$runtime/$display.x11" 2> /dev/null)
 export DISPLAY
 export GDK_BACKEND=wayland,x11 QT_QPA_PLATFORM='wayland;xcb' SDL_VIDEODRIVER=wayland,x11

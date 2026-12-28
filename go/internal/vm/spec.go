@@ -62,6 +62,7 @@ type Spec struct {
 	Network   NetworkMode `json:"network"`
 	Ports     []Port      `json:"ports,omitempty"`
 	Shares    []Share     `json:"shares,omitempty"`
+	User      string      `json:"user,omitempty"` // whose password Debian's console asks for, instead of being root's
 	Created   time.Time   `json:"created"`
 }
 
@@ -91,12 +92,14 @@ func Defaults(g Guest) Spec {
 var (
 	// The name is also the guest's host name.
 	validName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`)
+	// What Debian's useradd takes.
+	validUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 	// The guest's scripts read the path from a line of words.
 	validGuestPath = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 )
 
 // Problem is something wrong with one field of a Spec: name, guest, memory,
-// cpus, disk, network, ports or shares.
+// cpus, disk, network, ports, shares or user.
 type Problem struct{ Field, Text string }
 
 func (p *Problem) Error() string { return p.Text }
@@ -163,6 +166,11 @@ func (s Spec) Validate() error {
 			bad("shares", "two folders are mounted at %s", sh.Guest)
 		}
 		dirs[sh.Guest] = true
+	}
+	if s.User != "" && s.Guest != Debian {
+		bad("user", "only Debian has users")
+	} else if s.User != "" && !validUser.MatchString(s.User) {
+		bad("user", "the user must be 1 to 32 lowercase letters, digits, dashes or underscores, and start with a letter or underscore")
 	}
 	return errors.Join(errs...)
 }

@@ -85,19 +85,20 @@ After=basic.target railyard-console.service
 [Service]
 ExecStart=/bin/sh /run/kw-lower/railyard/agent
 `,
-	// A login on the console without a password, as with BusyBox init. It takes
-	// the place of serial-getty@hvc0, which waits for udev to announce the
-	// console, and the image has no udev.
+	// The login on the console, as with BusyBox init. It takes the place of
+	// serial-getty@hvc0, which waits for udev to announce the console, and the
+	// image has no udev.
 	"system/railyard-console.service": `[Unit]
 Description=Railyard console
 After=systemd-user-sessions.service
 Before=getty.target
 IgnoreOnIsolate=yes
+StartLimitIntervalSec=0
 
 [Service]
 Type=exec
 Environment=LANG=C.UTF-8
-ExecStart=-/sbin/agetty -o '-p -f -- \\u' --autologin root --noissue --noreset --noclear - xterm-256color
+ExecStart=-/bin/sh /run/kw-lower/railyard/shell
 Restart=always
 RestartSec=0
 UtmpIdentifier=hvc0
@@ -123,9 +124,11 @@ func BusyBox(hostname string, mounts []Mount) map[string][]byte {
 }
 
 // Debian is the initramfs of the Debian guest. What is below kw/layer/ is
-// laid over the image's root.
-func Debian(hostname string, mounts []Mount) map[string][]byte {
+// laid over the image's root. The console asks for the password of user, or logs
+// in as root if that is empty or cannot log in.
+func Debian(hostname, user string, mounts []Mount) map[string][]byte {
 	files := common(mounts)
+	files["railyard/user"] = []byte(user + "\n")
 	files["railyard/shell"] = script("debian-shell")
 	files["railyard/networkmanager"] = script("debian-networkmanager")
 	files["railyard/rescue"] = script("rescue")

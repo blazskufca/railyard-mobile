@@ -40,6 +40,7 @@ class KernelFormState(private val original: KernelSpec) {
     var network by mutableStateOf(original.network)
     var ports by mutableStateOf(formatPorts(original.ports))
     var shares by mutableStateOf(original.shares)
+    var user by mutableStateOf(original.user)
 
     /** What is wrong with the settings, for the user. */
     var error by mutableStateOf<String?>(null)
@@ -67,6 +68,7 @@ class KernelFormState(private val original: KernelSpec) {
             network = network,
             ports = if (network == NetworkMode.Off) emptyList() else parsePorts(ports),
             shares = shares,
+            user = user.trim(),
         )
     }
 
@@ -106,6 +108,27 @@ fun NameField(form: KernelFormState, enabled: Boolean) {
         label = { Text("Name") },
         placeholder = { Text("dev-1") },
         supportingText = { Text("Lowercase letters, digits, or dashes (also its hostname).") },
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false),
+        singleLine = true,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** Only for Debian, as the other guest has no users. */
+@Composable
+fun UserField(form: KernelFormState, enabled: Boolean) {
+    OutlinedTextField(
+        value = form.user,
+        onValueChange = { form.user = it },
+        label = { Text("Console user") },
+        placeholder = { Text("root") },
+        supportingText = {
+            Text(
+                "Optional. The console asks for this user's password. Add the user in Linux first: " +
+                    "useradd -m -s /bin/bash NAME && passwd NAME",
+            )
+        },
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false),
         singleLine = true,
         enabled = enabled,

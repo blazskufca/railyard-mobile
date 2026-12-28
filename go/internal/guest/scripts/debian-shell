@@ -1,4 +1,34 @@
 #!/bin/sh
+# The login on the console: root's without a password, or that of the user who
+# was chosen in the app, with one. BusyBox init and systemd both run this again
+# after its end.
+here=/run/kw-lower/railyard
+[ ! -s /run/railyard-size ] || /bin/sh $here/resize < /run/railyard-size
+user=$(cat $here/user)
+if [ -n "$user" ]; then
+	case $(passwd -S "$user" 2> /dev/null | cut -d " " -f 2) in
+	P | NP) # has a password, or an empty one
+		echo "$(cat /etc/hostname) login: $user"
+		export TERM=xterm-256color LANG=C.UTF-8
+		chown "$user" /dev/hvc0 # as a login does, for programs that open it by name
+		# su asks everybody but root for the password. login would do too, but it
+		# gives up after a minute, and would start over until somebody comes.
+		exec setpriv --reuid nobody --regid nogroup --clear-groups su -l -w LANG "$user"
+		;;
+	L)
+		echo "railyard: $user has no password, so this is root. To set one:"
+		echo "    passwd $user && exit"
+		;;
+	*)
+		echo "railyard: there is no user $user, so this is root. To add $user:"
+		echo "    useradd -m -s /bin/bash $user && passwd $user && exit"
+		;;
+	esac
+fi
+
+if [ -d /run/systemd/system ]; then
+	exec /sbin/agetty -o '-p -f -- \u' --autologin root --noissue --noreset --noclear - xterm-256color
+fi
 export HOME=/root USER=root LOGNAME=root SHELL=/bin/bash TERM=xterm-256color LANG=C.UTF-8
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 cd /root

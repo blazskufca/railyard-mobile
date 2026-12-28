@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +78,25 @@ func TestDebian(t *testing.T) {
 	if info := waitState(t, m, id, Stopped); info.Reason != "" {
 		t.Errorf("poweroff in the guest: %q", info.Reason)
 	}
+
+	// The console's user, who is not there at first.
+	setUser(t, m, id, "ada")
+	start(t, m, id)
+	if got := must(t, m, id, "id -un"); got != "root" || !strings.Contains(lastBoot(m, id), "there is no user ada") {
+		t.Errorf("%q instead of a user that does not exist; console:\n%s", got, lastBoot(m, id))
+	}
+	m.Console(id).Type("useradd -m -s /bin/bash ada && exit\r")
+	waitOutput(t, m, id, "ada has no password")
+	m.Console(id).Type("echo ada:open-sesame | chpasswd && clear && exit\r")
+	waitOutput(t, m, id, "Password: ")
+	m.Console(id).Type("wrong\r")
+	waitOutput(t, m, id, "Authentication failure", "Password: ")
+	m.Console(id).Type("open-sesame\r")
+	login(t, m, id)
+	if got := must(t, m, id, "id -un; pwd; tty; stat -c %U $(tty); stty size; echo $TERM $LANG $HOME $0"); got != "ada\n/home/ada\n/dev/hvc0\nada\n40 120\nxterm-256color C.UTF-8 /home/ada -bash" {
+		t.Errorf("the session of a user: %q", got)
+	}
+	stop(t, m, id)
 }
 
 // TestDebianSystemd installs systemd, which is PID 1 from the next start.
@@ -159,8 +179,56 @@ func TestDebianSystemd(t *testing.T) {
 	waitState(t, m, id, Booting)
 	waitState(t, m, id, Running)
 	login(t, m, id)
+	must(t, m, id, "useradd -m -s /bin/bash ada; echo ada:open-sesame | chpasswd")
 	m.Console(id).Type("poweroff\r")
 	clean(waitState(t, m, id, Stopped))
+
+	setUser(t, m, id, "ada")
+	start(t, m, id)
+	// However often somebody gives up, it asks again.
+	for i := range 8 {
+		waitOutput(t, m, id, slices.Repeat([]string{"sysd login: ada", "Password: "}, i+1)...)
+		m.Console(id).Type("\x03")
+	}
+	waitOutput(t, m, id, slices.Repeat([]string{"sysd login: ada", "Password: "}, 9)...)
+	m.Console(id).Type("open-sesame\r")
+	login(t, m, id)
+	if strings.Contains(lastBoot(m, id), "open-sesame") {
+		t.Error("the console shows the password")
+	}
+	if got := must(t, m, id, "id -un; pwd; tty; stat -c %U $(tty); stty size; echo $TERM $LANG; [ $XDG_RUNTIME_DIR = /run/user/$(id -u) ] || echo $XDG_RUNTIME_DIR"); got != "ada\n/home/ada\n/dev/hvc0\nada\n40 120\nxterm-256color C.UTF-8" {
+		t.Errorf("the session of a user: %q", got)
+	}
+	clean(stop(t, m, id))
+}
+
+// waitOutput waits until the newest boot printed the texts, one after another.
+func waitOutput(t *testing.T, m *Manager, id string, texts ...string) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		out, found := lastBoot(m, id), true
+		for _, text := range texts {
+			var ok bool
+			_, out, ok = strings.Cut(out, text)
+			found = found && ok
+		}
+		if found {
+			return
+		}
+	}
+	t.Fatalf("no %q; console:\n%s", texts, lastBoot(m, id))
+}
+
+func setUser(t *testing.T, m *Manager, id, user string) {
+	t.Helper()
+	info, err := m.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info.User = user
+	if err := m.Update(info.Spec); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // lastBoot is the console's text since the newest boot. Each run ends with a reset.

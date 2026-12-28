@@ -41,6 +41,16 @@ program → wlandr (Wayland server in the guest) → AF_VSOCK → Go → JNI →
 - X11 programs get a finger as touch, which most take as a click. One that watches the mouse only, such as `xeyes`, does not follow it.
 - `./update-wland.sh` fetches another version of both. The relay and the viewer must be of the same release.
 
+## Console user
+
+The console of a Debian kernel is root's, without a password. To have it ask for the password of somebody else, with BusyBox init or systemd, add the user, stop the kernel and set Settings → **Console user**:
+
+```sh
+apt-get install -y sudo && useradd -m -s /bin/bash -G sudo ada && passwd ada
+```
+
+If Linux has no such user, or one without a password, the console is root's and says so. This is not a lock: who has the phone can empty the setting.
+
 ## Export and import
 
 Settings → **Export** writes a stopped kernel to one `.tar.zst` file, and **Import** in the list of kernels makes a kernel of it, on this device or another. Published ports and shared folders are not in the file. A Debian kernel's disk has what changed since the Debian image, which every device downloads by itself.

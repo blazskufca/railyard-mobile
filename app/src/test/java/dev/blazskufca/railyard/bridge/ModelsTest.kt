@@ -31,7 +31,7 @@ class ModelsTest {
         )
         assertEquals(
             """{"id":"","name":"a","guest":"busybox","memory_mib":256,"cpus":1,"disk_gib":4,"network":"host",""" +
-                """"ports":[],"shares":[],"created":"0001-01-01T00:00:00Z"}""",
+                """"ports":[],"shares":[],"user":"","created":"0001-01-01T00:00:00Z"}""",
             BridgeJson.encodeToString(spec),
         )
     }
