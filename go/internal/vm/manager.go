@@ -35,6 +35,7 @@ type Manager struct {
 	onShow      func(id string)
 	// stopTimeout is how long a guest has to shut down before its power goes.
 	stopTimeout time.Duration
+	free        func() int64 // bytes of storage
 
 	mu     sync.Mutex
 	vms    []*machine // oldest first
@@ -55,22 +56,40 @@ var (
 	ErrBusy       = errors.New("the kernel's disk is being copied or removed")
 	ErrClosed     = errors.New("railyard is closing")
 	ErrNeedsImage = errors.New("the Debian image has not been downloaded")
+	ErrBroken     = errors.New("the kernel's settings are damaged, so it can only be deleted")
 )
 
 // Open reads the kernels in dir. onChange, if not nil, is called from any
-// goroutine after something about a kernel changed; it must not block. The
-// error beside a Manager is about kernels that could not be read.
+// goroutine after something about a kernel changed; it must not block.
 func Open(dir string, onChange func()) (*Manager, error) {
 	s, err := openStore(dir)
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{store: s, images: newImages(dir), onChange: onChange, stopTimeout: 15 * time.Second}
-	specs, err := s.load()
-	for _, spec := range specs {
-		m.vms = append(m.vms, newMachine(spec))
+	specs, bad, err := s.load()
+	if err != nil {
+		s.close()
+		return nil, err
 	}
-	return m, err
+	m := &Manager{
+		store: s, images: newImages(dir), onChange: onChange, stopTimeout: 15 * time.Second,
+		free: func() int64 { return freeSpace(dir) },
+	}
+	for _, spec := range specs {
+		vm := newMachine(spec)
+		if err := spec.Validate(); err != nil {
+			vm.reason = "Correct its settings to start it: " + err.Error()
+		}
+		m.vms = append(m.vms, vm)
+	}
+	for _, b := range bad {
+		spec := Defaults(BusyBox) // for want of its own
+		spec.ID, spec.Name = b.id, "damaged-"+b.id[:8]
+		vm := newMachine(spec)
+		vm.state, vm.reason = Broken, "Its settings cannot be read: "+b.err.Error()
+		m.vms = append(m.vms, vm)
+	}
+	return m, nil
 }
 
 func newMachine(spec Spec) *machine {
@@ -95,6 +114,15 @@ func (m *Manager) find(id string) (*machine, error) {
 		}
 	}
 	return nil, ErrNotFound
+}
+
+// findReadable is find for all that needs the kernel's settings.
+func (m *Manager) findReadable(id string) (*machine, error) {
+	vm, err := m.find(id)
+	if err == nil && vm.info().State == Broken {
+		return nil, ErrBroken
+	}
+	return vm, err
 }
 
 func (vm *machine) info() Info {
@@ -140,6 +168,9 @@ func (m *Manager) Console(id string) *Console {
 func (m *Manager) add(spec Spec, fill func(disk string) error) (Info, error) {
 	spec.ID, spec.Created = newID(), time.Now().UTC()
 	if err := spec.Validate(); err != nil {
+		return Info{}, err
+	}
+	if err := m.needSpace(); err != nil {
 		return Info{}, err
 	}
 	vm := newMachine(spec)
@@ -205,15 +236,18 @@ func (vm *machine) claim() (Spec, error) {
 	return vm.spec, nil
 }
 
-// Create makes a kernel. The spec's ID and Created are set here.
+// Create makes a kernel. The spec's ID, Image and Created are set here.
 func (m *Manager) Create(spec Spec) (Info, error) {
+	if spec.Image = ""; spec.Guest == Debian {
+		spec.Image = imageSum
+	}
 	return m.add(spec, func(disk string) error { return newDisk(disk, spec.DiskGiB) })
 }
 
 // Clone copies a stopped kernel with its disk. The copy publishes no ports,
 // which the two could not both have.
 func (m *Manager) Clone(id, name string) (Info, error) {
-	vm, err := m.find(id)
+	vm, err := m.findReadable(id)
 	if err != nil {
 		return Info{}, err
 	}
@@ -224,7 +258,7 @@ func (m *Manager) Clone(id, name string) (Info, error) {
 	defer vm.setBusy(false)
 	from := m.store.disk(id)
 	spec.Name, spec.Ports, spec.Shares = name, nil, slices.Clone(spec.Shares)
-	return m.add(spec, func(disk string) error { return cloneDisk(from, disk) })
+	return m.add(spec, func(disk string) error { return cloneDisk(from, disk, m.needSpace) })
 }
 
 // freeName is the name itself if no kernel has it.
@@ -254,7 +288,7 @@ func (m *Manager) CloneName(name string) string {
 // Update changes a stopped kernel's settings. Its guest stays what it is, and
 // its disk does not shrink.
 func (m *Manager) Update(spec Spec) error {
-	vm, err := m.find(spec.ID)
+	vm, err := m.findReadable(spec.ID)
 	if err != nil {
 		return err
 	}
@@ -263,7 +297,7 @@ func (m *Manager) Update(spec Spec) error {
 		return err
 	}
 	defer vm.setBusy(false)
-	spec.Guest, spec.Created = old.Guest, old.Created
+	spec.Guest, spec.Image, spec.Created = old.Guest, old.Image, old.Created
 	if err := spec.Validate(); err != nil {
 		return err
 	}
@@ -288,11 +322,13 @@ func (m *Manager) Update(spec Spec) error {
 	if err == nil {
 		err = m.store.save(spec)
 	}
+	vm.mu.Lock()
 	if err != nil {
-		vm.mu.Lock()
 		vm.spec = old
-		vm.mu.Unlock()
+	} else if old.Validate() != nil {
+		vm.reason = "" // which was about that
 	}
+	vm.mu.Unlock()
 	m.changed()
 	return err
 }
@@ -300,11 +336,18 @@ func (m *Manager) Update(spec Spec) error {
 // Start boots a kernel and returns at once. What goes wrong later is in the
 // kernel's Info.
 func (m *Manager) Start(id string) error {
-	vm, err := m.find(id)
+	vm, err := m.findReadable(id)
 	if err != nil {
 		return err
 	}
-	if vm.info().Guest == Debian && !m.images.have() {
+	info := vm.info()
+	if err := info.Validate(); err != nil {
+		return err
+	}
+	if err := m.needSpace(); err != nil {
+		return err
+	}
+	if info.Guest == Debian && !m.images.have() {
 		return ErrNeedsImage
 	}
 	ctx, cancel := context.WithCancel(context.Background())

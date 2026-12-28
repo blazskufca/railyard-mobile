@@ -25,6 +25,9 @@ enum class KernelState(val label: String) {
     @SerialName("running") Running("Running"),
     @SerialName("stopping") Stopping("Stopping"),
     @SerialName("failed") Failed("Failed"),
+
+    /** For good, as its settings cannot be read. All that is left is to delete it. */
+    @SerialName("broken") Broken("Damaged"),
     ;
 
     /** Whether a guest exists: its disk is in use. */
@@ -92,10 +95,10 @@ data class KernelInfo(
 @Immutable
 @Serializable
 data class EngineInfo(
-    /** About kernels that could not be read, or empty. */
-    val warning: String = "",
     /** A new kernel's settings. */
     val defaults: Map<GuestType, KernelSpec>,
     /** How big the download of the Debian image is. */
     @SerialName("image_bytes") val imageBytes: Long,
+    /** With less free storage than this, running kernels are shut down. */
+    @SerialName("stop_space") val stopSpace: Long,
 )

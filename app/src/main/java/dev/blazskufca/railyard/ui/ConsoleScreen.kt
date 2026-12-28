@@ -165,7 +165,11 @@ private fun StoppedNotice(state: KernelState, canStart: Boolean, onStart: () -> 
             modifier = Modifier.padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
         ) {
             Text(
-                text = if (state == KernelState.Failed) "Kernel failed" else "Kernel stopped",
+                text = when (state) {
+                    KernelState.Failed -> "Kernel failed"
+                    KernelState.Broken -> "Kernel damaged"
+                    else -> "Kernel stopped"
+                },
                 style = MaterialTheme.typography.labelLarge,
             )
             FilledTonalButton(

@@ -24,6 +24,19 @@ class ModelsTest {
     }
 
     @Test
+    fun `reads a kernel whose settings are damaged`() {
+        val kernel = BridgeJson.decodeFromString<KernelInfo>(
+            """
+            {"spec":{"id":"0123456789abcdef","name":"damaged-01234567","guest":"busybox","memory_mib":256,"cpus":1,
+             "disk_gib":4,"network":"internet","created":"0001-01-01T00:00:00Z"},
+             "state":"broken","reason":"Its settings cannot be read","memory":null,"disk_bytes":4096}
+            """,
+        )
+        assertEquals(KernelState.Broken, kernel.state)
+        assertFalse(kernel.state.isActive)
+    }
+
+    @Test
     fun `writes every setting, also those with a default`() {
         val spec = KernelSpec(
             id = "", name = "a", guest = GuestType.BusyBox, memoryMiB = 256, cpus = 1, diskGiB = 4,

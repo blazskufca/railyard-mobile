@@ -47,7 +47,7 @@ func grow(f *os.File, gib int) error {
 // cloneDisk copies a disk that no guest has open. File systems such as Btrfs
 // and XFS share the blocks until one side changes them; elsewhere only the
 // parts that hold data are copied.
-func cloneDisk(from, to string) error {
+func cloneDisk(from, to string, needSpace func() error) error {
 	src, err := os.Open(from)
 	if err != nil {
 		return err
@@ -58,12 +58,12 @@ func cloneDisk(from, to string) error {
 		return err
 	}
 	if err = unix.IoctlFileClone(int(dst.Fd()), int(src.Fd())); err != nil {
-		err = copySparse(dst, src)
+		err = copySparse(newDiskFile{dst, needSpace}, src)
 	}
 	return errors.Join(err, dst.Sync(), dst.Close())
 }
 
-func copySparse(dst, src *os.File) error {
+func copySparse(dst newDiskFile, src *os.File) error {
 	st, err := src.Stat()
 	if err != nil {
 		return err

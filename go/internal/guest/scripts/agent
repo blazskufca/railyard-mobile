@@ -3,6 +3,9 @@
 here=${0%/*}
 kwbox=/usr/bin/kwbox
 busybox=/run/kw-lower/bin/busybox
+# The most that waits in memory to be written, so that it is on the disk soon
+# when the host shuts the guest down for want of storage.
+echo $((64 << 20)) > /proc/sys/vm/dirty_bytes
 # Each stream to port 1025 carries one line, "ROWS COLUMNS".
 $kwbox vsock listen -d 1025 -- /bin/sh "$here/resize"
 # Each stream to port 1026 gets the kernel's memory statistics.

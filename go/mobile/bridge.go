@@ -86,9 +86,9 @@ func parseSpec(cspec *C.char) (spec vm.Spec, err error) {
 
 // engine is what the app has to know once.
 type engine struct {
-	Warning    string               `json:"warning"` // about kernels that could not be read
 	Defaults   map[vm.Guest]vm.Spec `json:"defaults"`
 	ImageBytes int64                `json:"image_bytes"`
+	StopSpace  int64                `json:"stop_space"` // see vm.StopSpace
 }
 
 //export railyard_init
@@ -99,7 +99,7 @@ func railyard_init(cdir *C.char) *C.char {
 		return answer(nil, errors.New("railyard engine is initialized already"))
 	}
 	m, err := vm.Open(C.GoString(cdir), func() { go notifyStateChanged() })
-	if m == nil {
+	if err != nil {
 		return answer(nil, err)
 	}
 	if backend := defaultSafBackend(); backend != nil {
@@ -110,12 +110,9 @@ func railyard_init(cdir *C.char) *C.char {
 	}
 	m.SetShowHandler(func(id string) { sendDisplayEvent(id, displayWanted, nil) })
 	manager = m
-	e := engine{ImageBytes: vm.ImageBytes, Defaults: map[vm.Guest]vm.Spec{}}
+	e := engine{ImageBytes: vm.ImageBytes, StopSpace: vm.StopSpace, Defaults: map[vm.Guest]vm.Spec{}}
 	for _, g := range []vm.Guest{vm.BusyBox, vm.Debian} {
 		e.Defaults[g] = vm.Defaults(g)
-	}
-	if err != nil {
-		e.Warning = err.Error()
 	}
 	return answer(e, nil)
 }

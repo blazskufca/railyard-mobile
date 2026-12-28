@@ -17,7 +17,7 @@ go/internal/  The VM engine
 - **Native terminal (`org.connectbot:termlib`)** — ConnectBot’s Compose + `libvterm` terminal emulator with scrollback, pinch-to-zoom, selection + magnifying glass, URL detection, and IME input. `TerminalModeTracker` and `TuiScroll` add swipe scrolling in full-screen programs.
 - **Graphical programs (`DisplayScreen.kt`, `assets/display/`, `go/mobile/display.go`)** — The Display tab of a Debian kernel shows the windows of Wayland and X11 programs. See below.
 - **Per-folder sharing via Android SAF (`SafBridge.kt` + `go/mobile/saf_fs.go`)** — Shared folders use `ACTION_OPEN_DOCUMENT_TREE` with persisted per-folder URI permissions instead of `MANAGE_EXTERNAL_STORAGE`. Metadata uses `DocumentsContract`, while file I/O detaches a real Linux file descriptor so Go’s `virtiofs` reads/writes at native speed.
-- **Background execution (`KernelService`)** — Android foreground service (`specialUse`) that runs while a kernel does, or while one is exported or imported.
+- **Background execution (`KernelService`)** — Android foreground service (`specialUse`) that runs while a kernel does, or while Debian is downloaded or a kernel exported or imported. See below.
 
 ## Graphical programs
 
@@ -51,9 +51,19 @@ apt-get install -y sudo && useradd -m -s /bin/bash -G sudo ada && passwd ada
 
 If Linux has no such user, or one without a password, the console is root's and says so. This is not a lock: who has the phone can empty the setting.
 
+## In the background
+
+Kernels go on while another app is open. Once the screen is off, Android lets the phone sleep, and they pause until it wakes. **Run while the screen is off**, below the list of kernels, keeps the phone awake while a kernel runs, which takes more battery. Downloads, exports and imports do that by themselves, and a download that was cut off goes on from where it was.
+
+## Storage
+
+A kernel's disk takes only the space that Linux has written to, so it can be larger than what the phone has left. Linux cannot know, and its file system breaks off when a write fails. So with less than 384 MiB free, running kernels are shut down cleanly, and with less than 512 MiB none is started, created, cloned or imported. The app warns below 1 GiB.
+
+A kernel whose settings cannot be read is listed as damaged and can only be deleted. One whose settings are merely not valid can be corrected in Settings.
+
 ## Export and import
 
-Settings → **Export** writes a stopped kernel to one `.tar.zst` file, and **Import** in the list of kernels makes a kernel of it, on this device or another. Published ports and shared folders are not in the file. A Debian kernel's disk has what changed since the Debian image, which every device downloads by itself.
+Settings → **Export** writes a stopped kernel to one `.tar.zst` file, and **Import** in the list of kernels makes a kernel of it, on this device or another. Published ports and shared folders are not in the file. A Debian kernel's disk has what changed since the Debian image, which every device downloads by itself. `vm.json` has the checksum of that image, as the disk is of no use on another one.
 
 On a computer, to get at the files:
 

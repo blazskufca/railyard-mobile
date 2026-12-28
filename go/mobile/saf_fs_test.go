@@ -3,12 +3,16 @@ package main
 import (
 	"encoding/json"
 	"hash/fnv"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/adrianliechti/roomette/virtiofs"
+
+	"railyard-mobile/internal/vm"
 )
 
 // dirSafBackend simulates Android's SafBridge over a local temp directory for host tests.
@@ -165,5 +169,48 @@ func TestSafFSBasicOperations(t *testing.T) {
 	}
 	if err := fs.Rmdir("sub"); err != nil {
 		t.Fatalf("Rmdir: %v", err)
+	}
+}
+
+// A guest reads through roomette, which has demands of its own on the files.
+func TestSafFSInGuest(t *testing.T) {
+	m, err := vm.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	dirs := map[string]string{"content://ro": t.TempDir(), "content://rw": t.TempDir()}
+	m.SetShareOpener(func(host string) (virtiofs.FS, io.Closer, error) {
+		fs, err := newSafFS(&dirSafBackend{root: dirs[host]}, host)
+		return fs, nil, err
+	})
+	os.WriteFile(filepath.Join(dirs["content://ro"], "note"), []byte("hello\n"), 0o644)
+	spec := vm.Defaults(vm.BusyBox)
+	spec.Name, spec.Network = "saf", vm.NetworkOff
+	spec.Shares = []vm.Share{{Host: "content://ro", Guest: "/mnt/ro"}, {Host: "content://rw", Guest: "/mnt/rw", Writable: true}}
+	info, err := m.Create(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(info.ID); err != nil {
+		t.Fatal(err)
+	}
+	wait := func(what string, done func() bool) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("no %s", what)
+			}
+		}
+	}
+	wait("running guest", func() bool { info, _ := m.Get(info.ID); return info.State == vm.Running })
+	if err := m.Console(info.ID).Type("cd /mnt/rw; (cat ../ro/note; cp ../ro/note copy; cat copy; echo x > ../ro/note || echo refused) > out 2> err; mv out done\r"); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dirs["content://rw"], "done")
+	wait("answer", func() bool { _, err := os.Stat(out); return err == nil })
+	if got, _ := os.ReadFile(out); string(got) != "hello\nhello\nrefused\n" {
+		errs, _ := os.ReadFile(filepath.Join(dirs["content://rw"], "err"))
+		t.Errorf("the guest read %q: %s", got, errs)
 	}
 }

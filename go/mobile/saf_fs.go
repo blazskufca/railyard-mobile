@@ -281,18 +281,16 @@ func (sf *safFile) Stat() (virtiofs.Attr, error) {
 	if err != nil {
 		return virtiofs.Attr{}, mapErrno(err)
 	}
-	attr := virtiofs.Attr{
+	// Without Ino, "not known": the file has another number here than FS.Stat
+	// tells, and roomette takes two numbers for two files (ESTALE).
+	return virtiofs.Attr{
 		Mode:  virtiofs.ModeRegular | 0o644,
 		Nlink: 1,
 		Size:  uint64(st.Size()),
 		Atime: st.ModTime(),
 		Mtime: st.ModTime(),
 		Ctime: st.ModTime(),
-	}
-	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
-		attr.Ino = sys.Ino
-	}
-	return attr, nil
+	}, nil
 }
 
 func mapErrno(err error) error {

@@ -82,42 +82,57 @@ func (s *store) close() error { return s.lock.Close() }
 func (s *store) dir(id string) string  { return filepath.Join(s.root, "vms", id) }
 func (s *store) disk(id string) string { return filepath.Join(s.dir(id), diskFile) }
 
-// load reads every kernel, oldest first. One that cannot be read is an error
-// beside the others, not in place of them.
-func (s *store) load() ([]Spec, error) {
+// unreadable is a kernel whose settings cannot be read. Its disk is there.
+type unreadable struct {
+	id  string
+	err error
+}
+
+// load reads every kernel, oldest first. The settings may be ones that
+// Validate has something against.
+func (s *store) load() ([]Spec, []unreadable, error) {
 	entries, err := os.ReadDir(filepath.Join(s.root, "vms"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var specs []Spec
-	var errs []error
+	var bad []unreadable
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), partial) {
-			errs = append(errs, os.RemoveAll(s.dir(e.Name())))
+		id := e.Name()
+		if strings.HasPrefix(id, partial) {
+			os.RemoveAll(s.dir(id)) // or the next time
 			continue
 		}
-		if !e.IsDir() || !validID.MatchString(e.Name()) {
+		if !e.IsDir() || !validID.MatchString(id) {
 			continue
 		}
-		var spec Spec
-		data, err := os.ReadFile(filepath.Join(s.dir(e.Name()), specFile))
-		if err == nil {
-			err = json.Unmarshal(data, &spec)
+		if spec, err := s.read(id); err == nil {
+			specs = append(specs, spec)
+		} else {
+			bad = append(bad, unreadable{id, err})
 		}
-		if err == nil && spec.ID != e.Name() {
-			err = fmt.Errorf("it holds the ID %q", spec.ID)
-		}
-		if err == nil {
-			err = spec.Validate()
-		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("kernel %s: %w", e.Name(), err))
-			continue
-		}
-		specs = append(specs, spec)
 	}
 	slices.SortFunc(specs, func(a, b Spec) int { return a.Created.Compare(b.Created) })
-	return specs, errors.Join(errs...)
+	return specs, bad, nil
+}
+
+func (s *store) read(id string) (Spec, error) {
+	data, err := os.ReadFile(filepath.Join(s.dir(id), specFile))
+	if err != nil {
+		return Spec{}, err
+	}
+	var spec Spec
+	if err := json.Unmarshal(data, &spec); err != nil {
+		return Spec{}, err
+	}
+	if spec.ID != id {
+		return Spec{}, fmt.Errorf("they are of the kernel %q", spec.ID)
+	}
+	if spec.Guest != BusyBox && spec.Guest != Debian {
+		return Spec{}, fmt.Errorf("unknown guest %q", spec.Guest)
+	}
+	spec.nameImage()
+	return spec, nil
 }
 
 func newID() string {

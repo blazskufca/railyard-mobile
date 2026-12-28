@@ -28,6 +28,7 @@ const (
 	Running  State = "running"
 	Stopping State = "stopping"
 	Failed   State = "failed"
+	Broken   State = "broken" // for good: its settings cannot be read
 )
 
 // Active says whether a guest exists: its disk is in use.
@@ -62,6 +63,8 @@ type run struct {
 	done   chan struct{} // closed when the guest is gone and its files are closed
 	killed bool          // guarded by machine.mu
 	forced bool          // guarded by machine.mu: it did not shut down in time
+	// noSpace is guarded by machine.mu: it is shut down as the storage is almost full.
+	noSpace bool
 }
 
 func (r *run) askStop() { r.once.Do(func() { close(r.stop) }) }
@@ -99,6 +102,8 @@ func (m *Manager) loop(ctx context.Context, vm *machine, r *run, spec Spec) {
 	vm.state, vm.reason, vm.memory, vm.run = Stopped, "", nil, nil
 	switch {
 	case r.killed:
+	case r.noSpace:
+		vm.reason = "This device's storage is almost full, so the kernel was shut down to protect its disk."
 	case r.forced:
 		vm.reason = fmt.Sprintf("It did not shut down within %v, so it was powered off.", m.stopTimeout)
 	case err != nil:
@@ -210,6 +215,7 @@ func (m *Manager) boot(ctx context.Context, vm *machine, r *run, spec Spec) (err
 		return err
 	}
 	helpers.Go(func() { m.attend(ctx, vm, r, ready, sockets) })
+	helpers.Go(func() { m.watchSpace(ctx, vm, r) })
 	show, err := sockets.Listen(guest.ShowPort)
 	if err != nil {
 		return err

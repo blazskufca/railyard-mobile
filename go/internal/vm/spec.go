@@ -63,7 +63,10 @@ type Spec struct {
 	Ports     []Port      `json:"ports,omitempty"`
 	Shares    []Share     `json:"shares,omitempty"`
 	User      string      `json:"user,omitempty"` // whose password Debian's console asks for, instead of being root's
-	Created   time.Time   `json:"created"`
+	// Image is the checksum of the Debian image that the disk was made on. The
+	// disk holds only what changed since, so it is of no use on another one.
+	Image   string    `json:"image,omitempty"`
+	Created time.Time `json:"created"`
 }
 
 // Limits of a Spec.
@@ -98,8 +101,15 @@ var (
 	validGuestPath = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 )
 
+// nameImage fills in the image of a kernel from before Spec.Image.
+func (s *Spec) nameImage() {
+	if s.Guest == Debian && s.Image == "" {
+		s.Image = firstImageSum
+	}
+}
+
 // Problem is something wrong with one field of a Spec: name, guest, memory,
-// cpus, disk, network, ports, shares or user.
+// cpus, disk, network, ports, shares, user or image.
 type Problem struct{ Field, Text string }
 
 func (p *Problem) Error() string { return p.Text }
@@ -171,6 +181,9 @@ func (s Spec) Validate() error {
 		bad("user", "only Debian has users")
 	} else if s.User != "" && !validUser.MatchString(s.User) {
 		bad("user", "the user must be 1 to 32 lowercase letters, digits, dashes or underscores, and start with a letter or underscore")
+	}
+	if s.Guest == Debian && s.Image != imageSum {
+		bad("image", "it was made on a Debian image that this version of Railyard does not have; a newer version may")
 	}
 	return errors.Join(errs...)
 }

@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         RailyardEngine.ensureService()
+        RailyardEngine.checkStorage() // which the user may have made some of
     }
 
     private fun setSystemBarsHidden(hidden: Boolean) {

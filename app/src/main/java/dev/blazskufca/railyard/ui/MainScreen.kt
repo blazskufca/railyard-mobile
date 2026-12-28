@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,6 +55,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -117,12 +120,14 @@ private fun KernelsScreen(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val download by viewModel.download.collectAsStateWithLifecycle()
     val transfer by viewModel.transfer.collectAsStateWithLifecycle()
+    val keepAwake by viewModel.keepAwake.collectAsStateWithLifecycle()
+    val lowStorage by viewModel.lowStorage.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val snackbars = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var isCreating by rememberSaveable { mutableStateOf(false) }
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
-    val canStart = download == null && !busy
+    val canStart = download == null && !busy && current?.state != KernelState.Broken
     val importPicker = rememberLauncherForActivityResult(OpenDocument()) { file -> file?.let(viewModel::import) }
     val onImport = { importPicker.launch(arrayOf("*/*")) } // Android knows no type for these files
 
@@ -156,6 +161,8 @@ private fun KernelsScreen(
                     onImport()
                     scope.launch { drawerState.close() }
                 },
+                keepAwake = keepAwake,
+                onKeepAwakeChange = viewModel::setKeepAwake,
             )
         },
     ) {
@@ -184,7 +191,10 @@ private fun KernelsScreen(
             contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                if (!isFullscreen) NotificationBanner()
+                if (!isFullscreen) {
+                    NotificationBanner()
+                    lowStorage?.let { StorageBanner(free = it, stopSpace = engine.stopSpace) }
+                }
                 download?.let {
                     val title = "Downloading Debian (${formatBytes(engine.imageBytes)})"
                     ProgressCard(title, it.progress, viewModel::cancelDownload)
@@ -250,6 +260,8 @@ private fun KernelDrawer(
     onCreate: () -> Unit,
     canImport: Boolean,
     onImport: () -> Unit,
+    keepAwake: Boolean,
+    onKeepAwakeChange: (Boolean) -> Unit,
 ) {
     ModalDrawerSheet(drawerState) {
         Row(
@@ -275,7 +287,7 @@ private fun KernelDrawer(
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
             )
         }
-        LazyColumn(Modifier.padding(vertical = 8.dp)) {
+        LazyColumn(Modifier.weight(1f).padding(vertical = 8.dp)) {
             items(kernels, key = { it.id }) { kernel ->
                 NavigationDrawerItem(
                     label = { NameAndState(kernel) },
@@ -286,6 +298,29 @@ private fun KernelDrawer(
                 )
             }
         }
+        HorizontalDivider()
+        KeepAwakeSwitch(keepAwake, onKeepAwakeChange)
+    }
+}
+
+@Composable
+private fun KeepAwakeSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier
+            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Run while the screen is off", style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = "Otherwise kernels pause when the phone sleeps. Uses more battery.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked, onCheckedChange = null)
     }
 }
 
@@ -322,13 +357,7 @@ private fun KernelTopBar(
                 IconButton({ onStop(kernel.id) }, enabled = kernel.state != KernelState.Stopping) {
                     Icon(painterResource(R.drawable.ic_stop), contentDescription = "Stop kernel")
                 }
-                IconButton({ onKill(kernel.id) }) {
-                    Icon(
-                        painterResource(R.drawable.ic_power_settings_new),
-                        contentDescription = "Force kill kernel",
-                        tint = MaterialTheme.colorScheme.error,
-                    )
-                }
+                key(kernel.id) { KillButton(kernel.name, onKill = { onKill(kernel.id) }) }
             } else if (kernel != null) {
                 IconButton({ onStart(kernel.id) }, enabled = canStart) {
                     Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = "Start kernel")
@@ -337,6 +366,33 @@ private fun KernelTopBar(
             IconButton(onCreate) { Icon(painterResource(R.drawable.ic_add), contentDescription = "New kernel") }
         },
     )
+}
+
+/** Asks first. The question goes away with the button, if the kernel stops meanwhile. */
+@Composable
+private fun KillButton(kernelName: String, onKill: () -> Unit) {
+    var isAsking by rememberSaveable { mutableStateOf(false) }
+    IconButton({ isAsking = true }) {
+        Icon(
+            painterResource(R.drawable.ic_power_settings_new),
+            contentDescription = "Force kill kernel",
+            tint = MaterialTheme.colorScheme.error,
+        )
+    }
+    if (isAsking) {
+        ConfirmDialog(
+            title = "Force kill $kernelName?",
+            text = "This is like pulling the plug: whatever Linux has not saved to its disk yet is lost. " +
+                "The Stop button shuts it down cleanly.",
+            confirmLabel = "Force kill",
+            dismissLabel = "Cancel",
+            onDismiss = { isAsking = false },
+            onConfirm = {
+                isAsking = false
+                onKill()
+            },
+        )
+    }
 }
 
 @Composable
@@ -349,7 +405,11 @@ private fun NameAndState(kernel: KernelInfo) {
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = "${kernel.spec.guest.label}  ·  ${kernel.state.label}",
+            text = if (kernel.state == KernelState.Broken) {
+                kernel.state.label // its guest is not known
+            } else {
+                "${kernel.spec.guest.label}  ·  ${kernel.state.label}"
+            },
             style = MaterialTheme.typography.bodySmall,
             color = LocalContentColor.current.copy(alpha = 0.8f),
             maxLines = 1,
@@ -362,7 +422,7 @@ private fun StateDot(state: KernelState) {
     val color = when (state) {
         KernelState.Running -> StateColors.Good
         KernelState.Booting, KernelState.Stopping -> StateColors.Busy
-        KernelState.Failed -> StateColors.Bad
+        KernelState.Failed, KernelState.Broken -> StateColors.Bad
         KernelState.Stopped -> LocalContentColor.current.copy(alpha = 0.5f)
     }
     Box(Modifier.size(10.dp).background(color, CircleShape))
@@ -404,6 +464,16 @@ private fun NotificationBanner() {
                 Icon(painterResource(R.drawable.ic_close), contentDescription = "Dismiss", Modifier.size(18.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun StorageBanner(free: Long, stopSpace: Long) {
+    Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+        ErrorCard(
+            "This phone has only ${formatBytes(free)} of free storage. Below ${formatBytes(stopSpace)}, " +
+                "running kernels are shut down to protect their disks.",
+        )
     }
 }
 
@@ -523,9 +593,7 @@ private fun KernelTabs(
                 )
             }
             DetailTab.Settings -> SettingsScreen(
-                spec = kernel.spec,
-                isActive = kernel.state.isActive,
-                diskBytes = kernel.diskBytes,
+                kernel = kernel,
                 busy = busy,
                 canExport = canExport,
                 onSave = viewModel::update,
@@ -539,19 +607,35 @@ private fun KernelTabs(
 
 @Composable
 private fun DeleteDialog(kernel: KernelInfo, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    ConfirmDialog(
+        title = "Delete ${kernel.name}?",
+        text = listOfNotNull(
+            "Its disk (${formatBytes(kernel.diskBytes)}) will be permanently deleted.",
+            "The kernel will be shut down first.".takeIf { kernel.state.isActive },
+            "Your shared Android folders will not be modified.".takeIf { kernel.spec.shares.isNotEmpty() },
+        ).joinToString(" "),
+        confirmLabel = "Delete",
+        dismissLabel = "Keep",
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
+    )
+}
+
+/** Asks about something that cannot be undone. */
+@Composable
+private fun ConfirmDialog(
+    title: String,
+    text: String,
+    confirmLabel: String,
+    dismissLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Delete ${kernel.name}?") },
-        text = {
-            Text(
-                listOfNotNull(
-                    "Its disk (${formatBytes(kernel.diskBytes)}) will be permanently deleted.",
-                    "The kernel will be shut down first.".takeIf { kernel.state.isActive },
-                    "Your shared Android folders will not be modified.".takeIf { kernel.spec.shares.isNotEmpty() },
-                ).joinToString(" "),
-            )
-        },
-        dismissButton = { OutlinedButton(onDismiss) { Text("Keep") } },
+        title = { Text(title) },
+        text = { Text(text) },
+        dismissButton = { OutlinedButton(onDismiss) { Text(dismissLabel) } },
         confirmButton = {
             Button(
                 onClick = onConfirm,
@@ -560,7 +644,7 @@ private fun DeleteDialog(kernel: KernelInfo, onDismiss: () -> Unit, onConfirm: (
                     contentColor = MaterialTheme.colorScheme.onError,
                 ),
             ) {
-                Text("Delete")
+                Text(confirmLabel)
             }
         },
     )

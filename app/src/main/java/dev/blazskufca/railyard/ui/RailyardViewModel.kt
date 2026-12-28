@@ -51,6 +51,8 @@ class RailyardViewModel : ViewModel() {
 
     val download = engine.download
     val transfer = engine.transfer
+    val keepAwake = engine.keepAwake
+    val lowStorage = engine.lowStorage
 
     private val _tab = MutableStateFlow(DetailTab.Console)
     val tab: StateFlow<DetailTab> = _tab.asStateFlow()
@@ -149,6 +151,8 @@ class RailyardViewModel : ViewModel() {
     }
 
     fun cancelDownload() = engine.cancelDownload()
+
+    fun setKeepAwake(keepAwake: Boolean) = engine.setKeepAwake(keepAwake)
 
     /** @param blocksOthers whether the buttons wait for the end, which is not for what takes minutes */
     private fun act(blocksOthers: Boolean = true, action: suspend () -> Unit) {

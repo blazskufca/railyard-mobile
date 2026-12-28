@@ -1,9 +1,11 @@
 package dev.blazskufca.railyard.service
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
+import androidx.core.content.edit
 import dev.blazskufca.railyard.bridge.BridgeException
 import dev.blazskufca.railyard.bridge.EngineInfo
 import dev.blazskufca.railyard.bridge.FolderAccess
@@ -47,9 +49,17 @@ data class Download(val progress: Float = 0f, val startWhenDone: Set<String> = e
 /** A kernel on its way into a file or out of one. */
 data class Transfer(val title: String, val progress: Float = 0f)
 
-/** What has to go on while the app is in the background. */
-data class Work(val kernels: Int = 0, val transfer: String? = null) {
-    val isAny: Boolean get() = kernels > 0 || transfer != null
+/**
+ * What has to go on while the app is in the background.
+ *
+ * @property tasks what the app itself is doing, for the user
+ * @property keepAwake whether the user wants kernels to run while the screen is off
+ */
+data class Work(val kernels: Int = 0, val tasks: List<String> = emptyList(), val keepAwake: Boolean = false) {
+    val isAny: Boolean get() = kernels > 0 || tasks.isNotEmpty()
+
+    /** Whether the phone must not sleep. Tasks end by themselves, so they do not ask the user. */
+    val needsCpu: Boolean get() = tasks.isNotEmpty() || (kernels > 0 && keepAwake)
 }
 
 /**
@@ -60,9 +70,12 @@ data class Work(val kernels: Int = 0, val transfer: String? = null) {
  */
 object RailyardEngine : NativeBridge.Listener {
     private const val TAG = "RailyardEngine"
+    private const val KEEP_AWAKE = "keep_awake"
+    private const val LOW_STORAGE = 1L shl 30
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var appContext: Context
+    private val preferences by lazy { appContext.getSharedPreferences("settings", Context.MODE_PRIVATE) }
 
     private val _state = MutableStateFlow<EngineState>(EngineState.Starting)
     val state: StateFlow<EngineState> = _state.asStateFlow()
@@ -76,9 +89,18 @@ object RailyardEngine : NativeBridge.Listener {
     private val _transfer = MutableStateFlow<Transfer?>(null)
     val transfer: StateFlow<Transfer?> = _transfer.asStateFlow()
 
-    val work: StateFlow<Work> = combine(kernels, transfer) { kernels, transfer ->
-        Work(kernels.count { it.state.isActive }, transfer?.title)
-    }.stateIn(scope, SharingStarted.Eagerly, Work())
+    private val _keepAwake = MutableStateFlow(false)
+
+    /** Whether kernels go on while the screen is off, which takes more battery. */
+    val keepAwake: StateFlow<Boolean> = _keepAwake.asStateFlow()
+
+    private val _lowStorage = MutableStateFlow<Long?>(null)
+
+    /** How many bytes of storage are free, if that is little. */
+    val lowStorage: StateFlow<Long?> = _lowStorage.asStateFlow()
+
+    val work: StateFlow<Work> = combine(download, transfer, kernels, keepAwake) { _, _, _, _ -> currentWork() }
+        .stateIn(scope, SharingStarted.Eagerly, Work())
 
     /** What went wrong while nobody waited for an answer. */
     private val _errors = Channel<String>(Channel.BUFFERED)
@@ -95,12 +117,12 @@ object RailyardEngine : NativeBridge.Listener {
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        _keepAwake.value = preferences.getBoolean(KEEP_AWAKE, false)
         scope.launch {
             try {
                 NativeBridge.listener = this@RailyardEngine // which loads the native library
                 val dataDir = File(appContext.filesDir, "railyard").apply { mkdirs() }
                 val info = NativeBridge.init(dataDir.absolutePath)
-                if (info.warning.isNotEmpty()) Log.w(TAG, "Some kernels could not be read: ${info.warning}")
                 refresh()
                 _state.value = EngineState.Ready(info)
             } catch (e: BridgeException) {
@@ -118,6 +140,25 @@ object RailyardEngine : NativeBridge.Listener {
      */
     fun ensureService() {
         if (work.value.isAny) KernelService.start(appContext)
+    }
+
+    /**
+     * The download is read before the kernels. It ends once its kernels run, so there is always one or
+     * the other, and the service does not end in between: Android would not let it start again.
+     */
+    private fun currentWork(): Work {
+        val tasks = listOfNotNull(download.value?.let { "Downloading Debian" }, transfer.value?.title)
+        return Work(kernels.value.count { it.state.isActive }, tasks, keepAwake.value)
+    }
+
+    fun setKeepAwake(keepAwake: Boolean) {
+        _keepAwake.value = keepAwake
+        preferences.edit { putBoolean(KEEP_AWAKE, keepAwake) }
+    }
+
+    @SuppressLint("UsableSpace") // the caches that Android could clear are of no use to a disk that grows
+    fun checkStorage() {
+        _lowStorage.value = appContext.filesDir.usableSpace.takeIf { it < LOW_STORAGE }
     }
 
     /** The kernel's terminal, made and connected at its first use. */
@@ -239,7 +280,10 @@ object RailyardEngine : NativeBridge.Listener {
     }
 
     /** One at a time, so that an older list never replaces a newer one. */
-    private suspend fun refresh() = refreshing.withLock { _kernels.value = NativeBridge.list() }
+    private suspend fun refresh() = refreshing.withLock {
+        _kernels.value = NativeBridge.list()
+        checkStorage()
+    }
 
     private suspend fun releaseUnusedFolders(shares: List<ShareSpec>) = withContext(Dispatchers.IO) {
         val used = kernels.value.flatMap { it.spec.shares }.map { it.host }
@@ -273,10 +317,12 @@ object RailyardEngine : NativeBridge.Listener {
             _download.update { it?.copy(progress = progress.toFloat()) }
             return
         }
-        val waiting = _download.getAndUpdate { null }?.startWhenDone.orEmpty()
-        when {
-            error != null -> _errors.trySend(error)
-            !cancelled -> scope.launch { waiting.forEach { startWaiting(it) } }
+        val waiting = _download.getAndUpdate { it?.copy(startWhenDone = emptySet()) }?.startWhenDone.orEmpty()
+        if (error != null) _errors.trySend(error)
+        scope.launch {
+            if (error == null && !cancelled) waiting.forEach { startWaiting(it) }
+            // Not before the kernels run: see currentWork. One that came to wait meanwhile has a download of its own.
+            _download.update { download -> download?.takeIf { it.startWhenDone.isNotEmpty() } }
         }
     }
 

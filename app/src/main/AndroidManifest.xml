@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- With the screen off too, for downloads and exports, and for kernels if the user wants it. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Note: No MANAGE_EXTERNAL_STORAGE needed! Shared folders use Android's
          Storage Access Framework (ACTION_OPEN_DOCUMENT_TREE) per-folder grants. -->

@@ -17,7 +17,7 @@ import (
 
 // An exported kernel is a .tar.zst file with the two files of its directory:
 // vm.json, and after it data.ext4. Any computer can unpack it. The Debian image
-// is not in there, as every railyard gets the same one.
+// is not in there: vm.json names it, and every railyard can download it.
 
 // ErrNotExport is Import's error for a file that Export did not write.
 var ErrNotExport = errors.New("this file is not a kernel that Railyard exported")
@@ -28,7 +28,7 @@ const maxSpecBytes = 1 << 20
 // Export writes a stopped kernel to w. Its published ports and shared folders
 // stay out: they are this device's. progress gets how much is done, from 0 to 1.
 func (m *Manager) Export(ctx context.Context, id string, w io.Writer, progress func(float64)) error {
-	vm, err := m.find(id)
+	vm, err := m.findReadable(id)
 	if err != nil {
 		return err
 	}
@@ -101,12 +101,13 @@ func (m *Manager) Import(ctx context.Context, r io.Reader, progress func(float64
 		return Info{}, ErrNotExport
 	}
 	spec.Name, spec.Ports, spec.Shares = m.freeName(spec.Name), nil, nil
+	spec.nameImage()
 	return m.add(spec, func(disk string) error {
 		f, err := os.OpenFile(disk, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return err
 		}
-		err = writeSparse(f, tracked(ctx, t, h.Size, progress), h.Size)
+		err = writeSparse(newDiskFile{f, m.needSpace}, tracked(ctx, t, h.Size, progress), h.Size)
 		if errors.Is(err, io.ErrUnexpectedEOF) {
 			err = fmt.Errorf("the file ends too early: %w", err)
 		}
@@ -115,7 +116,7 @@ func (m *Manager) Import(ctx context.Context, r io.Reader, progress func(float64
 }
 
 // writeSparse leaves holes where the data is zero.
-func writeSparse(f *os.File, r io.Reader, size int64) error {
+func writeSparse(f newDiskFile, r io.Reader, size int64) error {
 	block, zeros := make([]byte, 64<<10), make([]byte, 64<<10)
 	for off := int64(0); off < size; {
 		n := min(int64(len(block)), size-off)

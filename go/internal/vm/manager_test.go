@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -416,6 +417,44 @@ func TestShares(t *testing.T) {
 	}
 	if info := waitState(t, m, gone, Failed); !strings.Contains(info.Reason, "/does/not/exist") {
 		t.Errorf("a folder that is missing: %q", info.Reason)
+	}
+}
+
+func TestFullStorage(t *testing.T) {
+	t.Parallel()
+	m := open(t, t.TempDir())
+	var free atomic.Int64
+	free.Store(1 << 40)
+	m.free = free.Load
+	id := create(t, m, "full", nil).ID
+	start(t, m, id)
+	must(t, m, id, "echo kept > /data/file") // which is not on the disk yet
+	free.Store(StopSpace - 1)
+	if info := waitState(t, m, id, Stopped); !strings.Contains(info.Reason, "storage") {
+		t.Errorf("the reason is %q", info.Reason)
+	}
+	if !strings.Contains(output(m, id), "/data is clean") {
+		t.Errorf("the disk was not unmounted:\n%s", output(m, id))
+	}
+
+	// Enough to go on is not enough to begin.
+	free.Store(StopSpace)
+	_, created := m.Create(func() Spec { s := Defaults(BusyBox); s.Name = "new"; return s }())
+	_, cloned := m.Clone(id, "copy")
+	for what, err := range map[string]error{"start": m.Start(id), "create": created, "clone": cloned} {
+		if !errors.Is(err, ErrNoSpace) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	free.Store(1 << 40)
+	start(t, m, id)
+	if got := must(t, m, id, "cat /data/file"); got != "kept" {
+		t.Errorf("the file has %q", got)
+	}
+	free.Store(StopSpace)
+	time.Sleep(2 * spaceInterval)
+	if info, _ := m.Get(id); info.State != Running {
+		t.Errorf("a guest is %s with just enough space", info.State)
 	}
 }
 

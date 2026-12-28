@@ -1,5 +1,6 @@
 package dev.blazskufca.railyard.service
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -21,14 +23,19 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Keeps the process alive while kernels run or one is exported or imported, with a notification that
- * says so. It ends with the last of them. If Android ends the process the kernels are gone, so it is
- * not to restart.
+ * Keeps the process alive while there is [Work], and the phone awake if that needs it, with a
+ * notification that says so. If Android ends the process the kernels are gone, so it is not to restart.
  */
 class KernelService : Service() {
     private val scope = MainScope()
     private var lastStartId = 0
     private var work = RailyardEngine.work.value
+
+    private val wakeLock by lazy {
+        checkNotNull(getSystemService<PowerManager>())
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Railyard:KernelService")
+            .apply { setReferenceCounted(false) }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,16 +63,24 @@ class KernelService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        wakeLock.release()
         super.onDestroy()
     }
 
     private fun onWork(work: Work) {
         this.work = work
+        keepAwake(work.needsCpu)
         if (work.isAny) {
             showNotification()
         } else {
             stopSelf(lastStartId) // unlike stopSelf(), this spares a start that is on its way
         }
+    }
+
+    // The work takes as long as it takes. onDestroy has the last word.
+    @SuppressLint("Wakelock", "WakelockTimeout")
+    private fun keepAwake(awake: Boolean) {
+        if (awake) wakeLock.acquire() else wakeLock.release()
     }
 
     private fun showNotification() {
@@ -88,7 +103,7 @@ class KernelService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_terminal)
             .setContentTitle("Railyard")
-            .setContentText(listOfNotNull(work.transfer, running).joinToString("  ·  "))
+            .setContentText((work.tasks + listOfNotNull(running)).joinToString("  ·  "))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
