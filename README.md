@@ -128,3 +128,12 @@ cd go && go vet ./... && go test ./...
 ```
 
 `RAILYARD_DEBIAN=1 go test ./internal/vm` also boots Debian, and runs a Wayland and an X11 program.
+
+The tests in `app/src/androidTest` need Android: they go through JNI, Android's folder dialog, WebView and the UI, each with a real kernel. They run in an app of their own, `dev.blazskufca.railyard.e2e`, as they delete every kernel in it:
+
+```sh
+ABIS=x86_64 ./build-go.sh                # for an emulator, after each change in go/
+./gradlew connectedE2eAndroidTest        # on what is connected, a phone or an emulator
+```
+
+`.github/workflows/tests.yml` runs all of this for every push, and starts a kernel in the release build. Started by hand, it also runs the tests of the app on Android 10, and with 16 KB pages.

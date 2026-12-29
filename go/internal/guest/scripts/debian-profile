@@ -5,3 +5,15 @@ case ":$PATH:" in
 *":$HOME/.local/bin:"*) ;;
 *) PATH="$HOME/.local/bin:$PATH" ;;
 esac
+# login hangs the console up, and when that is opened again, Linux gives it the 80x24
+# of roomette's device. If the app sets its size just then, that is lost, so it is set
+# here again. If the app changes it meanwhile, either the file is different once this
+# has set the old size, or the app sets the new one after this.
+if [ "$(tty)" = /dev/hvc0 ]; then
+	railyard_size=
+	until [ "$railyard_size" = "$(cat /run/railyard-size 2> /dev/null)" ]; do
+		railyard_size=$(cat /run/railyard-size)
+		[ -z "$railyard_size" ] || stty rows "${railyard_size% *}" cols "${railyard_size#* }"
+	done
+	unset railyard_size
+fi

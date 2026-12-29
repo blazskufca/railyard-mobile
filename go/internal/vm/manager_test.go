@@ -41,9 +41,13 @@ func create(t *testing.T, m *Manager, name string, change func(*Spec)) Info {
 	return info
 }
 
+// patience is how long the tests wait for what has to happen. It is long, as they
+// share few CPUs on GitHub.
+const patience = time.Minute
+
 func waitState(t *testing.T, m *Manager, id string, want State) Info {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(patience)
 	for {
 		info, err := m.Get(id)
 		if err != nil {
@@ -86,7 +90,7 @@ func stop(t *testing.T, m *Manager, id string) Info {
 // status.
 func sh(t *testing.T, m *Manager, id, command string) (string, int) {
 	t.Helper()
-	return shFor(t, m, id, 15*time.Second, command)
+	return shFor(t, m, id, patience, command)
 }
 
 func shFor(t *testing.T, m *Manager, id string, limit time.Duration, command string) (string, int) {
@@ -438,8 +442,11 @@ func TestLocalhost(t *testing.T) {
 			t.Errorf("%s: nc to this computer's port exited with %d", name, status)
 		}
 		must(t, m, id, fmt.Sprintf("{ nc -l -s 127.0.0.1 -p %d > /dev/null 2>&1 & }", there))
-		reached := false
-		for end := time.Now().Add(3 * time.Second); !reached && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		reached, limit := false, 3*time.Second
+		if shared {
+			limit = patience
+		}
+		for end := time.Now().Add(limit); !reached && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 			conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", there))
 			if reached = err == nil; reached {
 				conn.Close()
@@ -593,18 +600,21 @@ func TestConsoleSize(t *testing.T) {
 	start(t, m, id)
 	for _, size := range [][2]int{{100, 30}, {132, 43}} {
 		m.Resize(id, size[0], size[1])
-		want := fmt.Sprintf("%d %d", size[1], size[0])
-		var got string
-		for range 50 {
-			if got = must(t, m, id, "stty size"); got == want {
-				break
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		if got != want {
-			t.Errorf("the guest's console is %q, not %q", got, want)
+		waitSize(t, m, id, fmt.Sprintf("%d %d", size[1], size[0]))
+	}
+}
+
+// waitSize waits until the console has the size "ROWS COLUMNS", which the app sends
+// once the kernel runs.
+func waitSize(t *testing.T, m *Manager, id, want string) {
+	t.Helper()
+	var got string
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if got = must(t, m, id, "stty size"); got == want {
+			return
 		}
 	}
+	t.Errorf("the guest's console is %q, not %q", got, want)
 }
 
 func TestStats(t *testing.T) {
@@ -612,16 +622,15 @@ func TestStats(t *testing.T) {
 	m := open(t, t.TempDir())
 	id := create(t, m, "stats", nil).ID
 	start(t, m, id)
-	for range 100 {
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		if info, _ := m.Get(id); info.Memory != nil {
 			if s := info.Memory; s.Total < 64<<20 || s.Total > 128<<20 || s.Available == 0 || s.Used() == 0 || s.Cached == 0 {
 				t.Errorf("of 128 MiB: %+v", *s)
 			}
 			return
 		}
-		time.Sleep(50 * time.Millisecond)
 	}
-	t.Error("no statistics after five seconds")
+	t.Error("no statistics")
 }
 
 func TestClose(t *testing.T) {

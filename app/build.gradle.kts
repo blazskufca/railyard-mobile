@@ -1,3 +1,4 @@
+import com.android.build.api.variant.HostTestBuilder
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -17,6 +18,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -34,7 +36,14 @@ android {
                 "proguard-rules.pro",
             )
         }
+        // What the tests in androidTest run in. They delete every kernel, and Gradle removes the app
+        // after them, so this one stands beside the app that has your kernels.
+        create("e2e") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".e2e"
+        }
     }
+    testBuildType = "e2e"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -45,11 +54,19 @@ android {
         compose = true
     }
 
+    // DisplayTest runs wland's relay in a kernel.
+    sourceSets.getByName("androidTest").assets.directories += "../go/internal/guest/wland"
+
     packaging {
         jniLibs {
             useLegacyPackaging = false
         }
     }
+}
+
+androidComponents {
+    // By default only the build type that androidTest has gets unit tests.
+    beforeVariants { it.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = it.buildType == "debug" }
 }
 
 kotlin {
@@ -72,4 +89,11 @@ dependencies {
     implementation(libs.sora.textmate)
 
     testImplementation(libs.junit)
+
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.uiautomator)
 }

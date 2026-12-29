@@ -13,6 +13,21 @@ import (
 	"time"
 )
 
+// slow is patience for what downloads packages, or draws windows.
+const slow = 5 * time.Minute
+
+func fetchImage(t *testing.T, m *Manager) {
+	t.Helper()
+	var err error
+	for range 3 { // the network is not what is tested
+		if err = m.FetchImage(t.Context(), nil); err == nil {
+			return
+		}
+		time.Sleep(5 * time.Second)
+	}
+	t.Fatal(err)
+}
+
 // TestDebian downloads the image, about 40 MB, and installs a package from
 // Debian's mirrors: RAILYARD_DEBIAN=1 go test ./internal/vm -run Debian
 func TestDebian(t *testing.T) {
@@ -32,9 +47,7 @@ func TestDebian(t *testing.T) {
 	if err := m.Start(id); !errors.Is(err, ErrNeedsImage) {
 		t.Fatalf("starting without the image: %v", err)
 	}
-	if err := m.FetchImage(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
+	fetchImage(t, m)
 	m.Resize(id, 120, 40)
 	began := time.Now()
 	start(t, m, id)
@@ -43,15 +56,16 @@ func TestDebian(t *testing.T) {
 	if got := must(t, m, id, "hostname; id -un; pwd; . /etc/os-release; echo $ID"); got != "trixie\nroot\n/root\ndebian" {
 		t.Errorf("hostname, user, directory and system: %q", got)
 	}
-	if got := must(t, m, id, "ps -o comm= -p 1; tty; stty size"); got != "busybox\n/dev/hvc0\n40 120" && got != "init\n/dev/hvc0\n40 120" {
-		t.Errorf("PID 1, terminal and size: %q", got)
+	if got := must(t, m, id, "ps -o comm= -p 1; tty"); got != "busybox\n/dev/hvc0" && got != "init\n/dev/hvc0" {
+		t.Errorf("PID 1 and terminal: %q", got)
 	}
+	waitSize(t, m, id, "40 120")
 	must(t, m, id, "echo shared > /mnt/share/file")
 	if got, _ := os.ReadFile(filepath.Join(share, "file")); string(got) != "shared\n" {
 		t.Errorf("the shared folder has %q", got)
 	}
 	began = time.Now()
-	if out, status := shFor(t, m, id, 4*time.Minute, "apt-get -qq update && apt-get -qq install -y hello > /dev/null"); status != 0 {
+	if out, status := shFor(t, m, id, slow, "apt-get -qq update && apt-get -qq install -y hello > /dev/null"); status != 0 {
 		t.Fatalf("apt-get exited with %d: %s", status, out)
 	}
 	t.Logf("installed a package in %v", time.Since(began))
@@ -93,9 +107,10 @@ func TestDebian(t *testing.T) {
 	waitOutput(t, m, id, "Authentication failure", "Password: ")
 	m.Console(id).Type("open-sesame\r")
 	login(t, m, id)
-	if got := must(t, m, id, "id -un; pwd; tty; stat -c %U $(tty); stty size; echo $TERM $LANG $HOME $0"); got != "ada\n/home/ada\n/dev/hvc0\nada\n40 120\nxterm-256color C.UTF-8 /home/ada -bash" {
+	if got := must(t, m, id, "id -un; pwd; tty; stat -c %U $(tty); echo $TERM $LANG $HOME $0"); got != "ada\n/home/ada\n/dev/hvc0\nada\nxterm-256color C.UTF-8 /home/ada -bash" {
 		t.Errorf("the session of a user: %q", got)
 	}
+	waitSize(t, m, id, "40 120")
 	links := make(chan string, 1)
 	m.SetRequestHandler(func(_ string, _ bool, text string) { links <- text })
 	must(t, m, id, "xdg-open https://debian.org")
@@ -130,9 +145,7 @@ func TestDebianSystemd(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	m := open(t, dir)
-	if err := m.FetchImage(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
+	fetchImage(t, m)
 	share := t.TempDir()
 	spec := Defaults(Debian)
 	spec.Name, spec.Shares = "sysd", []Share{{Host: share, Guest: "/mnt/share", Writable: true}}
@@ -143,7 +156,7 @@ func TestDebianSystemd(t *testing.T) {
 	id := info.ID
 	m.Resize(id, 120, 40)
 	start(t, m, id)
-	if out, status := shFor(t, m, id, 2*time.Minute, "export DEBIAN_FRONTEND=noninteractive; apt-get -qq update && apt-get -qq install -y --no-install-recommends systemd-sysv libpam-systemd cron network-manager > /dev/null"); status != 0 {
+	if out, status := shFor(t, m, id, slow, "export DEBIAN_FRONTEND=noninteractive; apt-get -qq update && apt-get -qq install -y --no-install-recommends systemd-sysv libpam-systemd cron network-manager > /dev/null"); status != 0 {
 		t.Fatalf("apt-get exited with %d: %s", status, out)
 	}
 	stop(t, m, id)
@@ -155,8 +168,13 @@ func TestDebianSystemd(t *testing.T) {
 	if got := must(t, m, id, "systemctl is-system-running --wait; systemctl --failed --plain --no-legend --no-pager"); got != "running" {
 		t.Errorf("systemd is %q", got)
 	}
-	if got := must(t, m, id, "ps -o comm= -p 1; systemctl is-active cron; id -un; pwd; tty; stty size; echo $TERM $LANG $XDG_RUNTIME_DIR; hostname"); got != "systemd\nactive\nroot\n/root\n/dev/hvc0\n40 120\nxterm-256color C.UTF-8 /run/user/0\nsysd" {
+	if got := must(t, m, id, "ps -o comm= -p 1; systemctl is-active cron; id -un; pwd; tty; echo $TERM $LANG $XDG_RUNTIME_DIR; hostname"); got != "systemd\nactive\nroot\n/root\n/dev/hvc0\nxterm-256color C.UTF-8 /run/user/0\nsysd" {
 		t.Errorf("PID 1, a service and the session: %q", got)
+	}
+	// Each login shell sets the app's size, over the one that a login can leave.
+	waitSize(t, m, id, "40 120")
+	if got := must(t, m, id, "stty rows 24 cols 80; bash -lc 'stty size'"); got != "40 120" {
+		t.Errorf("the size after a login: %q", got)
 	}
 	// NetworkManager has the network, and no route wins over a VPN's.
 	if got := must(t, m, id, "nm-online -q; nmcli -t -f DEVICE,STATE dev | grep eth0; ip -4 route show default | grep -cv metric; getent ahostsv4 deb.debian.org > /dev/null || echo no DNS"); got != "eth0:connected\n0" {
@@ -219,16 +237,17 @@ func TestDebianSystemd(t *testing.T) {
 	if strings.Contains(lastBoot(m, id), "open-sesame") {
 		t.Error("the console shows the password")
 	}
-	if got := must(t, m, id, "id -un; pwd; tty; stat -c %U $(tty); stty size; echo $TERM $LANG; [ $XDG_RUNTIME_DIR = /run/user/$(id -u) ] || echo $XDG_RUNTIME_DIR"); got != "ada\n/home/ada\n/dev/hvc0\nada\n40 120\nxterm-256color C.UTF-8" {
+	if got := must(t, m, id, "id -un; pwd; tty; stat -c %U $(tty); echo $TERM $LANG; [ $XDG_RUNTIME_DIR = /run/user/$(id -u) ] || echo $XDG_RUNTIME_DIR"); got != "ada\n/home/ada\n/dev/hvc0\nada\nxterm-256color C.UTF-8" {
 		t.Errorf("the session of a user: %q", got)
 	}
+	waitSize(t, m, id, "40 120")
 	clean(stop(t, m, id))
 }
 
 // waitOutput waits until the newest boot printed the texts, one after another.
 func waitOutput(t *testing.T, m *Manager, id string, texts ...string) {
 	t.Helper()
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		out, found := lastBoot(m, id), true
 		for _, text := range texts {
 			var ok bool
@@ -263,7 +282,7 @@ func lastBoot(m *Manager, id string) string {
 // login waits for the shell. systemd's login drops what is typed before it.
 func login(t *testing.T, m *Manager, id string) {
 	t.Helper()
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
 		if strings.Contains(lastBoot(m, id), "up-42") {
 			return
 		}
@@ -279,9 +298,7 @@ func TestDebianDisplay(t *testing.T) {
 	}
 	t.Parallel()
 	m := open(t, t.TempDir())
-	if err := m.FetchImage(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
+	fetchImage(t, m)
 	shown := make(chan string, 8)
 	m.SetShowHandler(func(id string) { shown <- id })
 	spec := Defaults(Debian)
@@ -295,7 +312,7 @@ func TestDebianDisplay(t *testing.T) {
 		t.Errorf("the display of a stopped kernel: %v", err)
 	}
 	start(t, m, id)
-	if out, status := shFor(t, m, id, 3*time.Minute, "apt-get -qq update && apt-get -qq install -y --no-install-recommends foot > /dev/null"); status != 0 {
+	if out, status := shFor(t, m, id, slow, "apt-get -qq update && apt-get -qq install -y --no-install-recommends foot > /dev/null"); status != 0 {
 		t.Fatalf("apt-get exited with %d: %s", status, out)
 	}
 	must(t, m, id, "(wland foot > /tmp/foot.log 2>&1 &)")
@@ -304,17 +321,17 @@ func TestDebianDisplay(t *testing.T) {
 		if got != id {
 			t.Errorf("asked to show %q", got)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(patience):
 		out, _ := sh(t, m, id, "cat /tmp/foot.log /run/user/0/wlandr.log")
 		t.Fatalf("no request to show the display: %s", out)
 	}
 	for range 2 {
-		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), patience)
 		conn, err := m.Display(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		conn.SetDeadline(time.Now().Add(20 * time.Second))
+		conn.SetDeadline(time.Now().Add(patience))
 		if n, err := io.ReadAtLeast(conn, make([]byte, 4096), 16); err != nil {
 			t.Errorf("read %d bytes of the display: %v", n, err)
 		}
@@ -326,18 +343,18 @@ func TestDebianDisplay(t *testing.T) {
 	}
 
 	// An X11 program, first without what it needs.
-	if out, status := shFor(t, m, id, 3*time.Minute, "apt-get -qq install -y --no-install-recommends x11-apps x11-utils > /dev/null 2>&1"); status != 0 {
+	if out, status := shFor(t, m, id, slow, "apt-get -qq install -y --no-install-recommends x11-apps x11-utils > /dev/null 2>&1"); status != 0 {
 		t.Fatalf("apt-get exited with %d: %s", status, out)
 	}
 	if out, _ := sh(t, m, id, "wland xeyes"); !strings.Contains(out, "apt-get install xwayland") {
 		t.Errorf("xeyes without xwayland: %q", out)
 	}
 	// Then in the background, as people start it.
-	if out, status := shFor(t, m, id, 3*time.Minute, "apt-get -qq install -y --no-install-recommends xwayland > /dev/null 2>&1"); status != 0 {
+	if out, status := shFor(t, m, id, slow, "apt-get -qq install -y --no-install-recommends xwayland > /dev/null 2>&1"); status != 0 {
 		t.Fatalf("apt-get exited with %d: %s", status, out)
 	}
 	must(t, m, id, "(/usr/lib/kw/bin/wland xeyes > /tmp/xeyes.log 2>&1 &)")
-	if out, status := shFor(t, m, id, time.Minute, "(export DISPLAY=$(cat /run/user/0/wayland-0.x11); for i in $(seq 50); do timeout 5 xwininfo -name xeyes 2> /dev/null | grep -q IsViewable && exit 0; sleep 1; done; cat /tmp/xeyes.log /run/user/0/wlandr.log; exit 1)"); status != 0 {
+	if out, status := shFor(t, m, id, slow, "(export DISPLAY=$(cat /run/user/0/wayland-0.x11); for i in $(seq 50); do timeout 5 xwininfo -name xeyes 2> /dev/null | grep -q IsViewable && exit 0; sleep 1; done; cat /tmp/xeyes.log /run/user/0/wlandr.log; exit 1)"); status != 0 {
 		t.Errorf("xeyes has no window: %s", out)
 	}
 
@@ -345,7 +362,7 @@ func TestDebianDisplay(t *testing.T) {
 	show := func(cmd string) net.Conn {
 		t.Helper()
 		must(t, m, id, "("+cmd+" > /tmp/last.log 2>&1 &)")
-		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), patience)
 		defer cancel()
 		select {
 		case <-shown:
@@ -357,7 +374,7 @@ func TestDebianDisplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		conn.SetDeadline(time.Now().Add(20 * time.Second))
+		conn.SetDeadline(time.Now().Add(patience))
 		if _, err := io.ReadAtLeast(conn, make([]byte, 4096), 16); err != nil {
 			t.Errorf("nothing to see of %q: %v", cmd, err)
 		}
@@ -373,7 +390,7 @@ func TestDebianDisplay(t *testing.T) {
 		t.Error("root's display goes on after another user's took its place")
 	}
 	guests.Close() // as it is no real viewer, new windows would wait for its first message
-	if out, status := shFor(t, m, id, time.Minute, `su - guest -c 'export DISPLAY=$(cat /tmp/runtime-*/*.x11); for i in $(seq 50); do timeout 5 xwininfo -name xeyes 2> /dev/null | grep -q IsViewable && exit; sleep 1; done; cat /tmp/last.log /tmp/runtime-*/wlandr.log; exit 1'`); status != 0 {
+	if out, status := shFor(t, m, id, slow, `su - guest -c 'export DISPLAY=$(cat /tmp/runtime-*/*.x11); for i in $(seq 50); do timeout 5 xwininfo -name xeyes 2> /dev/null | grep -q IsViewable && exit; sleep 1; done; cat /tmp/last.log /tmp/runtime-*/wlandr.log; exit 1'`); status != 0 {
 		t.Errorf("the other user's xeyes: %s", out)
 	}
 	if out := must(t, m, id, "cat /tmp/last.log"); strings.Contains(out, "wland:") {
