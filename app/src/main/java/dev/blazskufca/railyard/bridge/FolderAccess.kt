@@ -55,6 +55,7 @@ object FolderAccess {
         val path = id.substringAfter(':', "")
         return when {
             ':' !in id -> displayName(tree, id) ?: id
+            volume == "home" -> "Documents/$path".trimEnd('/') // so named by Android 10 and older
             path.isEmpty() -> if (volume == "primary") "Internal storage" else volume
             volume == "primary" -> path
             else -> "$volume/$path"
