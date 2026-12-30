@@ -9,7 +9,7 @@
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "RailyardJNI", __VA_ARGS__)
 
-// Go exported functions (from bridge.go). The char * that they return are the caller's to free.
+// Exported by Go. The caller frees the char * that they return.
 extern char *railyard_init(const char *data_dir);
 extern char *railyard_list(void);
 extern char *railyard_create(const char *spec_json);
@@ -110,8 +110,6 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     }
     return JNI_VERSION_1_6;
 }
-
-// --- Go -> Kotlin callbacks ---
 
 void host_on_state_changed(void) {
     JNIEnv *env = thread_env();
@@ -223,8 +221,6 @@ int host_saf_open_fd(const char *tree_uri, const char *rel_path, const char *mod
     return fd;
 }
 
-// --- Kotlin -> Go ---
-
 #define NATIVE(ret, name, ...) \
     JNIEXPORT ret JNICALL Java_dev_blazskufca_railyard_bridge_NativeBridge_##name(JNIEnv *env, jclass cls, ##__VA_ARGS__)
 
@@ -235,7 +231,6 @@ static jstring take_cstr(JNIEnv *env, char *s) {
     return js;
 }
 
-// Most calls take one string and answer with JSON.
 #define NATIVE_STRING_TO_JSON(name, go_func) \
     NATIVE(jstring, name, jstring jarg) { \
         (void)cls; \
@@ -278,7 +273,6 @@ NATIVE(void, nativeResize, jstring jid, jint cols, jint rows) {
     (*env)->ReleaseStringUTFChars(env, jid, id);
 }
 
-// These take a kernel's ID and bytes for it.
 #define NATIVE_ID_AND_BYTES(name, go_func) \
     NATIVE(void, name, jstring jid, jbyteArray jdata) { \
         (void)cls; \
@@ -292,7 +286,6 @@ NATIVE(void, nativeResize, jstring jid, jint cols, jint rows) {
 NATIVE_ID_AND_BYTES(nativeType, railyard_type)
 NATIVE_ID_AND_BYTES(nativeSendDisplay, railyard_send_display)
 
-// These take a kernel's ID and answer nothing.
 #define NATIVE_ID(name, go_func) \
     NATIVE(void, name, jstring jid) { \
         (void)cls; \

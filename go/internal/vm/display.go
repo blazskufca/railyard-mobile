@@ -60,10 +60,9 @@ func (r *relay) accept(ctx context.Context, sockets *vsock.Device) (net.Conn, er
 }
 
 // Display waits until the kernel has graphical programs and returns the stream
-// that shows them: wland's protocol, whose guest end is the relay that the
-// guest's wland command starts. The relay dials again after a stream ends, and
-// the programs go on without one. The stream also ends when another user of the
-// guest starts a program, and the next one then shows theirs. Only one caller
+// that shows them, in wland's protocol. The relay dials again after a stream ends,
+// and the programs go on without one. The stream also ends when another user of
+// the guest starts a program, and the next one then shows theirs. Only one caller
 // can wait at a time.
 func (m *Manager) Display(ctx context.Context, id string) (net.Conn, error) {
 	vm, err := m.find(id)
@@ -104,8 +103,7 @@ func (vm *machine) wantRelay(port uint32) {
 	}
 }
 
-// awaitShow passes on the guest's requests to show a display, until the guest's
-// sockets close.
+// awaitShow passes on the guest's requests until its sockets close.
 func (m *Manager) awaitShow(vm *machine, requests *vsock.Listener) {
 	for {
 		conn, err := requests.Accept()

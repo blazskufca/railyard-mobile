@@ -63,10 +63,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The version that the app targets, in Google's image for tests. It lacks most of Google's
-        # apps, which left so little memory that Android ended the app. By hand also the oldest
-        # version that the app runs on, which allows native code fewer system calls, and the
-        # 16 KB pages of new phones, which no image for tests has.
+        # The version that the app targets, in an image without most of Google's apps, which left
+        # so little memory that Android ended the app. By hand also the oldest version, which allows
+        # native code fewer system calls, and 16 KB pages, which no image for tests has.
         include: >-
           ${{ fromJSON(github.event_name == 'push'
           && '[{"api": 36, "image": "google_atd", "ram": "3072M"}]'

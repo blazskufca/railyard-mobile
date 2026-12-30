@@ -49,7 +49,6 @@ data class ShareSpec(
     val writable: Boolean = false,
 )
 
-/** What the user chose for a kernel. */
 @Immutable
 @Serializable
 data class KernelSpec(
@@ -71,11 +70,11 @@ data class KernelSpec(
     val created: String,
 )
 
-/** The settings with another text for a script. The app's own is left out, so that it goes on getting updates. */
+/** The app's own text is left out, so that the script goes on getting updates. */
 fun KernelSpec.withScript(script: Script, text: String): KernelSpec =
     copy(scripts = if (text == script.text) scripts - script.name else scripts + (script.name to text))
 
-/** How a guest uses its memory, in bytes. */
+/** In bytes. */
 @Immutable
 @Serializable
 data class MemoryInfo(val total: Long, val available: Long) {
@@ -83,7 +82,6 @@ data class MemoryInfo(val total: Long, val available: Long) {
     val usedFraction: Float get() = if (total > 0) used.toFloat() / total else 0f
 }
 
-/** A kernel as it is now. */
 @Immutable
 @Serializable
 data class KernelInfo(
@@ -115,9 +113,8 @@ data class Script(
 @Immutable
 @Serializable
 data class EngineInfo(
-    /** A new kernel's settings. */
     val defaults: Map<GuestType, KernelSpec>,
-    /** How big the download of the Debian image is. */
+    /** Of the download of the Debian image. */
     @SerialName("image_bytes") val imageBytes: Long,
     /** With less free storage than this, running kernels are shut down. */
     @SerialName("stop_space") val stopSpace: Long,

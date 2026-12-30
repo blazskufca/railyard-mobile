@@ -27,11 +27,10 @@ import java.io.FileNotFoundException
 import java.util.UUID
 
 /**
- * Shows the guests a folder that the user picked, through Android's Storage Access Framework: the
- * other half of go/mobile/saf_fs.go. That way the app needs no access to all files.
+ * The other half of go/mobile/saf_fs.go: the folders that the user picked, through Android's Storage
+ * Access Framework. That way the app needs no access to all files.
  *
- * Go calls this on threads of its own. Only names and attributes come through here. For a file's
- * contents Go gets a file descriptor and reads and writes at full speed.
+ * Go calls this on threads of its own. For a file's contents it gets a file descriptor.
  */
 object SafBridge {
     private const val TAG = "SafBridge"
@@ -43,7 +42,7 @@ object SafBridge {
         resolver = context.contentResolver
     }
 
-    /** Does [op] and answers with a [Reply] as JSON. Paths are relative to the tree, "." is itself. */
+    /** Answers with a [Reply] as JSON. Paths are relative to the tree, "." is itself. */
     fun call(op: String, treeUri: String, path: String, newPath: String, flags: Int): String {
         val reply = try {
             val tree = DocumentTree(resolver, treeUri.toUri())
@@ -101,7 +100,7 @@ object SafBridge {
         FileSystemStat(blockSizeLong, blockCountLong, freeBlocksLong, availableBlocksLong)
     }
 
-    // --- The JSON of saf_fs.go ---
+    // The JSON of saf_fs.go.
 
     @Serializable
     private class Reply(
@@ -213,10 +212,7 @@ private class DocumentTree(private val resolver: ContentResolver, private val tr
         delete(folder)
     }
 
-    /**
-     * Gives a file another path, in place of what is there if [replace] is set. Android cannot
-     * replace a file, so the old one steps aside and comes back if the rename fails.
-     */
+    /** Android cannot replace a file, so the old one steps aside and comes back if the rename fails. */
     fun rename(from: String, to: String, replace: Boolean) {
         val source = get(from)
         requireValidName(split(to).second)

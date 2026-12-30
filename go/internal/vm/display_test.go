@@ -96,7 +96,6 @@ func TestDisplay(t *testing.T) {
 		t.Errorf("the relay sent back %q, %v", echo, err)
 	}
 
-	// Another user's program takes the place of root's.
 	want(guests)
 	awaitShown()
 	if _, err := r.conn.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
@@ -114,7 +113,6 @@ func TestDisplay(t *testing.T) {
 	}
 	r.conn.Close()
 
-	// One that waits learns when the guest is gone.
 	last := display(t.Context())
 	stop(t, m, id)
 	if r := await("a kernel that stopped", last); r.err == nil {

@@ -17,14 +17,12 @@ import (
 )
 
 // An exported kernel is a .tar.zst file with the two files of its directory:
-// vm.json, and after it data.ext4. Any computer can unpack it. The Debian image
-// is not in there: vm.json names it, and every railyard can download it.
+// vm.json, and after it data.ext4. The Debian image is not in there: vm.json
+// names it, and every railyard can download it.
 
-// ErrNotExport is Import's error for a file that Export did not write.
 var ErrNotExport = errors.New("this file is not a kernel that Railyard exported")
 
-// ErrDamaged is Import's error for a file that changed since Export wrote it, or
-// that has a disk which Linux would not mount.
+// ErrDamaged is also for a disk that Linux would not mount.
 var ErrDamaged = errors.New("this file is damaged or incomplete")
 
 // maxSpecBytes is far more than any vm.json has.
@@ -84,8 +82,7 @@ func writeArchive(ctx context.Context, w io.Writer, spec Spec, disk *os.File, pr
 	return t.Close()
 }
 
-// Import makes a kernel of what Export wrote. It gets another name if there is
-// a kernel with its own.
+// Import gives the kernel another name if its own is taken.
 func (m *Manager) Import(ctx context.Context, r io.Reader, progress func(float64)) (Info, error) {
 	z, err := zstd.NewReader(r)
 	if err != nil {

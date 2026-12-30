@@ -189,7 +189,6 @@ private fun StoppedNotice(state: KernelState, canStart: Boolean, onStart: () -> 
     }
 }
 
-/** The keys that a phone's keyboard lacks, in two rows, or in one on a phone on its side. */
 @Composable
 private fun ConsoleKeys(
     emulator: TerminalEmulator,

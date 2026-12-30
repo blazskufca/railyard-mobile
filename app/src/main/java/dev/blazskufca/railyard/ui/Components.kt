@@ -37,8 +37,6 @@ import androidx.compose.ui.unit.dp
 import dev.blazskufca.railyard.R
 import dev.blazskufca.railyard.bridge.KernelState
 
-// What several screens have in common.
-
 /** A signal: green while the kernel runs, amber on the way there or back, red when it failed. */
 @Composable
 fun StateDot(state: KernelState) {
@@ -76,7 +74,6 @@ fun SwitchRow(
     }
 }
 
-/** A card with settings that belong together. */
 @Composable
 fun LabeledSection(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -102,7 +99,6 @@ fun HelpText(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** Something that the user should know, with an icon before it and maybe buttons after it. */
 @Composable
 fun MessageCard(
     text: String,
@@ -162,7 +158,6 @@ fun CenteredMessage(
     }
 }
 
-/** The app's icon. */
 @Composable
 fun AppMark() {
     val shape = RoundedCornerShape(24.dp)

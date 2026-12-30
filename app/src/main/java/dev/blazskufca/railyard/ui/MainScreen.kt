@@ -338,7 +338,6 @@ private fun KernelDrawer(
     }
 }
 
-/** The kernel and what to do with it, and the tabs. The line below them tells how it is doing. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun KernelHeader(
@@ -447,7 +446,6 @@ private fun MemoryUse(kernel: KernelInfo) {
 
 private const val MIB = 1L shl 20
 
-/** Shows how much of its memory a kernel uses, or moves while it starts or stops. */
 @Composable
 private fun StatusLine(kernel: KernelInfo) {
     val line = Modifier.fillMaxWidth().height(2.dp)
@@ -458,7 +456,7 @@ private fun StatusLine(kernel: KernelInfo) {
     }
 }
 
-/** Asks first. The question goes away with the button, if the kernel stops meanwhile. */
+/** The question goes away with the button if the kernel stops meanwhile. */
 @Composable
 private fun KillButton(kernelName: String, onKill: () -> Unit) {
     var isAsking by rememberSaveable { mutableStateOf(false) }
@@ -608,7 +606,6 @@ private fun ProgressBar(progress: Float, modifier: Modifier) {
     )
 }
 
-/** What the tabs show. */
 @Composable
 private fun KernelPages(
     kernel: KernelInfo,

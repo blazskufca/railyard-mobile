@@ -13,9 +13,8 @@ const (
 	inputMax    = 1 << 20   // how much typed input waits for the guest
 )
 
-// Console is a kernel's console. It outlives the guest's restarts. Output
-// goes into a buffer that keeps the newest part, so a guest never waits for
-// whoever reads it.
+// Console outlives the guest's restarts. Its buffer keeps the newest output, so a
+// guest never waits for whoever reads it.
 type Console struct {
 	mu   sync.Mutex
 	buf  []byte
@@ -26,7 +25,7 @@ type Console struct {
 
 func newConsole() *Console { return &Console{more: make(chan struct{})} }
 
-// Write takes the guest's output. It never fails and never waits.
+// Write never fails and never waits.
 func (c *Console) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -98,10 +97,9 @@ func (c *Console) End() int64 {
 	return c.end
 }
 
-// ErrNotRunning is Type's error without a guest.
 var ErrNotRunning = errors.New("the kernel is not running")
 
-// Type sends keys to the guest. It never waits.
+// Type never waits for the guest.
 func (c *Console) Type(keys string) error {
 	c.mu.Lock()
 	in := c.in

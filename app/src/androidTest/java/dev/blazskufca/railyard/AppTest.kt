@@ -22,7 +22,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 
-/** The app as its user has it: one kernel from the first screen to its end. */
 @OptIn(ExperimentalTestApi::class)
 class AppTest {
     private val linux = Linux()

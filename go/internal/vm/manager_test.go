@@ -41,8 +41,7 @@ func create(t *testing.T, m *Manager, name string, change func(*Spec)) Info {
 	return info
 }
 
-// patience is how long the tests wait for what has to happen. It is long, as they
-// share few CPUs on GitHub.
+// patience is long, as the tests share few CPUs on GitHub.
 const patience = time.Minute
 
 func waitState(t *testing.T, m *Manager, id string, want State) Info {
@@ -86,8 +85,7 @@ func stop(t *testing.T, m *Manager, id string) Info {
 	return waitState(t, m, id, Stopped)
 }
 
-// sh types a command at the console and returns what it printed and its exit
-// status.
+// sh types a command at the console and returns its output and exit status.
 func sh(t *testing.T, m *Manager, id, command string) (string, int) {
 	t.Helper()
 	return shFor(t, m, id, patience, command)
@@ -383,7 +381,6 @@ func TestNetwork(t *testing.T) {
 	}
 	must(t, m, server, "true")
 
-	// The port is free again after the kernel stopped.
 	stop(t, m, server)
 	if ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err != nil {
 		t.Errorf("the port is still taken: %v", err)
@@ -392,7 +389,6 @@ func TestNetwork(t *testing.T) {
 	}
 }
 
-// Only the mode that says so reaches what listens on this computer.
 func TestNetworkModes(t *testing.T) {
 	t.Parallel()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -604,8 +600,7 @@ func TestConsoleSize(t *testing.T) {
 	}
 }
 
-// waitSize waits until the console has the size "ROWS COLUMNS", which the app sends
-// once the kernel runs.
+// waitSize waits for "ROWS COLUMNS", which the app sends once the kernel runs.
 func waitSize(t *testing.T, m *Manager, id, want string) {
 	t.Helper()
 	var got string

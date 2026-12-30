@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// The AF_VSOCK ports that the host and the agent use.
+// AF_VSOCK ports.
 const (
 	ReadyPort   = 2000    // the guest opens it when it is up; closing it stops the guest
 	ResizePort  = 1025    // the host opens it to send "ROWS COLUMNS\n"
@@ -40,7 +40,6 @@ var satellite []byte
 // the app no longer has is never asked for.
 type Own map[string]string
 
-// script is the kernel's own version, or else the app's.
 func (own Own) script(name string) []byte {
 	if text, ok := own[name]; ok {
 		return []byte(text)
@@ -60,7 +59,6 @@ type Script struct {
 	Text   string `json:"text"`
 }
 
-// Scripts is all of the app's scripts.
 func Scripts() []Script {
 	list := []Script{
 		{Name: "agent", About: "Tells the app that the kernel is up, and shuts Linux down when you stop it. If it is broken, the kernel stays at Booting, and Stop cuts its power, so data can be lost."},
@@ -116,7 +114,7 @@ hvc0::respawn:%s
 ::shutdown:/usr/lib/kw/shutdown
 `
 
-// units are what systemd needs of railyard, as files of /run/systemd.
+// units are files of /run/systemd.
 var units = map[string]string{
 	"system/railyard-agent.service": `[Unit]
 Description=Railyard agent

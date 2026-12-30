@@ -33,7 +33,6 @@ import dev.blazskufca.railyard.bridge.formatPorts
 import dev.blazskufca.railyard.bridge.parsePorts
 import dev.blazskufca.railyard.ui.theme.monospace
 
-/** A kernel's settings while the user edits them. */
 @Stable
 class KernelFormState(private val original: KernelSpec) {
     var guest by mutableStateOf(original.guest)
@@ -91,7 +90,7 @@ class KernelFormState(private val original: KernelSpec) {
         requireNotNull(text.toIntOrNull()) { "Memory, CPUs, and disk must be whole numbers." }
 }
 
-/** Stays in place below the form: what is wrong with it, and its buttons. */
+/** Stays in place below the form. */
 @Composable
 fun FormButtons(form: KernelFormState, modifier: Modifier = Modifier, buttons: @Composable RowScope.() -> Unit) {
     if (isCramped()) return

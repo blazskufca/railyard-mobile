@@ -16,11 +16,10 @@ import dev.blazskufca.railyard.bridge.KernelInfo
 private const val CHANNEL_ID = "railyard_requests"
 
 /**
- * Does what a program in Linux wants: opens a link, or shows a text in a notification. Android lets
- * no app open another one from the background, so then a notification has the link, to tap.
+ * Opens a link, or shows a text in a notification. Android lets no app open another one from the
+ * background, so then a notification has the link, to tap.
  *
- * A kernel has at most two notifications, one of each kind. While one is there, the next takes its
- * place without a sound.
+ * A kernel has one notification of each kind at most. The next takes its place without a sound.
  */
 fun Context.answerRequest(kernel: KernelInfo, isLink: Boolean, text: String) {
     val intent = if (isLink) {

@@ -15,7 +15,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ErrInUse is Open's error while another railyard has the data directory.
 var ErrInUse = errors.New("another railyard is already running")
 
 var validID = regexp.MustCompile(`^[0-9a-f]{16}$`)
@@ -33,7 +32,6 @@ type store struct {
 	lock *os.File
 }
 
-// DefaultDir is $XDG_DATA_HOME/railyard, or ~/.local/share/railyard.
 func DefaultDir() (string, error) {
 	if dir := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(dir) {
 		return filepath.Join(dir, "railyard"), nil
@@ -75,8 +73,7 @@ type unreadable struct {
 	err error
 }
 
-// load reads every kernel, oldest first. The settings may be ones that
-// Validate has something against.
+// load returns the oldest first. The specs may be ones that Validate refuses.
 func (s *store) load() ([]Spec, []unreadable, error) {
 	entries, err := os.ReadDir(filepath.Join(s.root, "vms"))
 	if err != nil {
@@ -148,8 +145,7 @@ func writeSpec(dir string, spec Spec) error {
 
 func (s *store) save(spec Spec) error { return writeSpec(s.dir(spec.ID), spec) }
 
-// create makes the kernel's directory with the disk that fill writes. It
-// appears complete or not at all.
+// create has the kernel's directory appear complete or not at all.
 func (s *store) create(spec Spec, fill func(disk string) error) error {
 	tmp := s.dir(partial + spec.ID)
 	if err := os.Mkdir(tmp, 0o700); err != nil {

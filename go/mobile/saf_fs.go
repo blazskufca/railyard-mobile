@@ -13,8 +13,7 @@ import (
 	"github.com/adrianliechti/roomette/virtiofs"
 )
 
-// safBackend abstracts the JNI calls to Android's Storage Access Framework
-// (DocumentsContract / ContentResolver) so safFS can be unit-tested on Linux.
+// safBackend is SafBridge.kt, or what stands in for it in the tests.
 type safBackend interface {
 	Call(op, treeURI, path1, path2 string, flags int) string
 	OpenFd(treeURI, relPath, mode string, create bool) int
@@ -229,8 +228,7 @@ func (f *safFS) SetAttr(name string, file virtiofs.File, set virtiofs.SetAttr) e
 			}
 		}
 	}
-	// Mode, UID, GID, and timestamps are not directly mutable via SAF; return success
-	// so tools like cp, tar, and editors do not fail with spurious EPERM.
+	// SAF cannot change mode, owner or times. An error would fail cp, tar and editors.
 	return nil
 }
 
@@ -254,8 +252,7 @@ func (f *safFS) StatFS() (virtiofs.StatFS, error) {
 	}, nil
 }
 
-// safFile wraps a detached OS file descriptor returned by Android's ContentResolver.
-// All ReadAt/WriteAt/Sync/Stat calls go straight to the Linux kernel with zero JNI overhead.
+// safFile has a file descriptor from Android, so reads and writes need no JNI.
 type safFile struct {
 	mu sync.Mutex
 	f  *os.File

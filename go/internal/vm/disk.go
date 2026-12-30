@@ -94,7 +94,7 @@ func copySparse(dst newDiskFile, src *os.File) error {
 	return nil
 }
 
-// superblockEnd is where the superblock of an ext4 file system ends. It is 1 KiB long.
+// superblockEnd is where the superblock of ext4 ends, which is 1 KiB long.
 const superblockEnd = 2048
 
 // checkExt4 refuses a disk of size bytes if its superblock, which is in begin, is

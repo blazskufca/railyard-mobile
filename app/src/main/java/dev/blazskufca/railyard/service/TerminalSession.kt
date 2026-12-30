@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import org.connectbot.terminal.TerminalEmulator
 import org.connectbot.terminal.TerminalEmulatorFactory
 
-/** One kernel's terminal. It lives as long as the kernel does, whatever happens to the UI. */
+/** Lives as long as its kernel does, whatever happens to the UI. */
 class TerminalSession(val kernelId: String, context: Context) {
     data class Size(val columns: Int, val rows: Int)
 
@@ -64,12 +64,11 @@ class TerminalSession(val kernelId: String, context: Context) {
         }
     }
 
-    /** Sends keys to the guest. */
     fun send(bytes: ByteArray) {
         scope.launch { NativeBridge.type(kernelId, bytes) }
     }
 
-    /** Shows what the guest printed. Called on a thread of Go's. */
+    /** Called on a thread of Go's. */
     fun receive(data: ByteArray) {
         modeTracker.feed(data)
         emulator.writeInput(data, 0, data.size)

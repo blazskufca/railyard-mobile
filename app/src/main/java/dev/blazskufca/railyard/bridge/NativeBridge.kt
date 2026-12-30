@@ -12,7 +12,6 @@ open class BridgeException(override val message: String) : Exception(message)
 /** Debian cannot boot before its image is downloaded. */
 class NeedsImageException(message: String) : BridgeException(message)
 
-/** The user cancelled an export or import. */
 class TransferCancelledException(message: String) : BridgeException(message)
 
 internal val BridgeJson = Json {
@@ -33,7 +32,7 @@ object NativeBridge {
         System.loadLibrary("railyard")
     }
 
-    /** Hears from the engine, on threads of Go's. */
+    /** Called on threads of Go's. */
     interface Listener {
         fun onStateChanged()
         fun onConsoleData(kernelId: String, data: ByteArray)
@@ -48,8 +47,6 @@ object NativeBridge {
 
     @Volatile
     var listener: Listener? = null
-
-    // --- Kotlin -> Go ---
 
     fun init(dataDir: String): EngineInfo = decode(nativeInit(dataDir))
     fun list(): List<KernelInfo> = decode(nativeList())
@@ -69,10 +66,9 @@ object NativeBridge {
     fun sendDisplay(id: String, record: ByteArray) = nativeSendDisplay(id, record)
     fun closeDisplay(id: String) = nativeCloseDisplay(id)
 
-    /** Writes a stopped kernel to an open file, which may take minutes. */
+    /** May take minutes, and so may [importKernel]. */
     fun exportKernel(id: String, fileDescriptor: Int) = check(nativeExport(id, fileDescriptor))
 
-    /** Makes a kernel of what [exportKernel] wrote. */
     fun importKernel(fileDescriptor: Int): KernelInfo = decode(nativeImport(fileDescriptor))
     fun cancelTransfer() = nativeCancelTransfer()
     fun fetchImage() = nativeFetchImage()
@@ -127,7 +123,7 @@ object NativeBridge {
     @JvmStatic private external fun nativeFetchImage()
     @JvmStatic private external fun nativeCancelFetch()
 
-    // --- Go -> Kotlin: proguard-rules.pro keeps these ---
+    // Called from C. proguard-rules.pro keeps these.
 
     @JvmStatic
     fun onStateChanged() {

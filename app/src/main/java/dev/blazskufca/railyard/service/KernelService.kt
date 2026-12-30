@@ -23,8 +23,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Keeps the process alive while there is [Work], and the phone awake if that needs it, with a
- * notification that says so. If Android ends the process the kernels are gone, so it is not to restart.
+ * Keeps the process alive while there is [Work], and the phone awake if that needs it. If Android
+ * ends the process the kernels are gone, so it is not to restart.
  */
 class KernelService : Service() {
     private val scope = MainScope()

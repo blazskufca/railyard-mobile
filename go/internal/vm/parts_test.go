@@ -111,7 +111,6 @@ func TestDamagedKernels(t *testing.T) {
 		t.Error("a kernel that was not finished is still there")
 	}
 
-	// Settings that are not valid can be corrected.
 	if l[1].State != Stopped || !strings.Contains(l[1].Reason, "memory") {
 		t.Errorf("the invalid kernel is %s (%s)", l[1].State, l[1].Reason)
 	}
@@ -127,7 +126,6 @@ func TestDamagedKernels(t *testing.T) {
 	}
 	start(t, m, invalid.ID)
 
-	// Of one whose settings cannot be read, all that is left is to delete it.
 	if l[2].State != Broken || l[2].Reason == "" || l[2].DiskBytes == 0 {
 		t.Errorf("the broken kernel is %+v", l[2])
 	}

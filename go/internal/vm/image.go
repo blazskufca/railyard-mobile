@@ -52,9 +52,8 @@ func (i *images) have() bool {
 	return err == nil
 }
 
-// FetchImage downloads the Debian image, unless it is there, and goes on from
-// where an earlier download ended. progress gets how much of it is there, from
-// 0 to 1.
+// FetchImage does nothing if the image is there, and goes on from where an
+// earlier download ended. progress gets how much of it is there, from 0 to 1.
 func (m *Manager) FetchImage(ctx context.Context, progress func(float64)) error {
 	return m.images.fetch(ctx, progress)
 }

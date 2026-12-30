@@ -39,7 +39,6 @@ data class MainUiState(
     val current: KernelInfo? = null,
 )
 
-/** What the screen shows of the [RailyardEngine]: the selected kernel, its tab, and messages. */
 class RailyardViewModel : ViewModel() {
     private val engine = RailyardEngine
     private val selectedId = MutableStateFlow<String?>(null)
@@ -121,7 +120,7 @@ class RailyardViewModel : ViewModel() {
 
     fun cancelTransfer() = engine.cancelTransfer()
 
-    /** Makes a kernel and boots it. [onError] is about its settings, which the user can correct. */
+    /** [onError] is only about the settings, which the user can correct. */
     fun create(spec: KernelSpec, onCreated: () -> Unit, onError: (String) -> Unit) = act {
         val kernel = try {
             engine.create(spec)

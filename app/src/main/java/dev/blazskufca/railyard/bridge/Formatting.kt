@@ -46,7 +46,6 @@ private fun parsePort(digits: String, token: String): Int =
         "Port \"$token\" must use port numbers 1–65535"
     }
 
-/** A free path below /mnt that is named after the folder. */
 fun suggestMountPoint(label: String, taken: Collection<String>): String {
     val name = label.substringAfterLast('/').substringAfterLast(':')
         .replace(Regex("[^A-Za-z0-9._-]"), "-")

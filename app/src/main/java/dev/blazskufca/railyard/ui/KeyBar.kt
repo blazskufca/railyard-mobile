@@ -39,7 +39,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-/** The bar with rows of keys at the bottom of the console and the display. */
 @Composable
 fun KeyBar(keysPerRow: Int, modifier: Modifier = Modifier, keys: @Composable FlowRowScope.() -> Unit) {
     FlowRow(

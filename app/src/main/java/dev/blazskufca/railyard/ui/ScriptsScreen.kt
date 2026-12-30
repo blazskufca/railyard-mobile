@@ -36,7 +36,6 @@ import dev.blazskufca.railyard.bridge.Script
 import dev.blazskufca.railyard.bridge.withScript
 import dev.blazskufca.railyard.ui.theme.monospace
 
-/** The scripts that the app puts into a kernel, over the whole window. The one that is open is in an editor. */
 @Composable
 fun ScriptsScreen(
     kernel: KernelInfo,

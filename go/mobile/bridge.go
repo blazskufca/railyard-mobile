@@ -66,7 +66,6 @@ func getManager() (*vm.Manager, error) {
 	return manager, nil
 }
 
-// ask answers with what f gets from the manager.
 func ask(f func(*vm.Manager) (any, error)) *C.char {
 	m, err := getManager()
 	if err != nil {
@@ -75,7 +74,6 @@ func ask(f func(*vm.Manager) (any, error)) *C.char {
 	return answer(f(m))
 }
 
-// tell answers whether f worked.
 func tell(f func(*vm.Manager) error) *C.char {
 	return ask(func(m *vm.Manager) (any, error) { return nil, f(m) })
 }
@@ -89,7 +87,7 @@ func parseSpec(cspec *C.char) (spec vm.Spec, err error) {
 type engine struct {
 	Defaults   map[vm.Guest]vm.Spec `json:"defaults"`
 	ImageBytes int64                `json:"image_bytes"`
-	StopSpace  int64                `json:"stop_space"` // see vm.StopSpace
+	StopSpace  int64                `json:"stop_space"`
 	Scripts    []guest.Script       `json:"scripts"`
 }
 
@@ -184,8 +182,7 @@ func railyard_resize(cid *C.char, cols, rows C.int) {
 	}
 }
 
-// railyard_type sends keys to a kernel. One that is not running has no use for
-// them, so there is nothing to answer.
+// railyard_type answers nothing: a kernel that is not running has no use for keys.
 //
 //export railyard_type
 func railyard_type(cid *C.char, data unsafe.Pointer, length C.int) {
@@ -198,10 +195,10 @@ func railyard_type(cid *C.char, data unsafe.Pointer, length C.int) {
 	}
 }
 
-// consoleInterval is how long output is collected before the app gets it. A
-// guest writes a few bytes at a time; handing over each write on its own keeps
-// several CPUs busy with nothing but the way into the app. It is less than a
-// frame, and the first output after a pause does not wait.
+// consoleInterval is how long output is collected before the app gets it. A guest
+// writes a few bytes at a time, and a call into the app for each keeps several
+// CPUs busy. It is less than a frame, and the first output after a pause does not
+// wait.
 const consoleInterval = 8 * time.Millisecond
 
 //export railyard_subscribe_console
@@ -257,7 +254,7 @@ func railyard_fetch_image() {
 	mu.Lock()
 	defer mu.Unlock()
 	if fetchStop != nil {
-		return // already downloading
+		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	fetchStop = cancel

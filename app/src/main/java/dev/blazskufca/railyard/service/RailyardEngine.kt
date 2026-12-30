@@ -46,18 +46,13 @@ sealed interface EngineState {
     data class Failed(val message: String) : EngineState
 }
 
-/** The Debian image on its way, and the kernels to start once it is here. */
+/** Of the Debian image. */
 data class Download(val progress: Float = 0f, val startWhenDone: Set<String> = emptySet())
 
-/** A kernel on its way into a file or out of one. */
+/** An export or import of a kernel. */
 data class Transfer(val title: String, val progress: Float = 0f)
 
-/**
- * What has to go on while the app is in the background.
- *
- * @property tasks what the app itself is doing, for the user
- * @property keepAwake whether the user wants kernels to run while the screen is off
- */
+/** What has to go on while the app is in the background. [tasks] are texts for the user. */
 data class Work(val kernels: Int = 0, val tasks: List<String> = emptyList(), val keepAwake: Boolean = false) {
     val isAny: Boolean get() = kernels > 0 || tasks.isNotEmpty()
 
@@ -66,10 +61,9 @@ data class Work(val kernels: Int = 0, val tasks: List<String> = emptyList(), val
 }
 
 /**
- * The kernels and their terminals. They belong to the process and not to the UI, so they outlive
- * rotation, leaving the app and the Activity itself.
+ * The kernels and their terminals. They belong to the process, so they outlive the Activity.
  *
- * Every suspend function here may be called from the main thread: the work is done on others.
+ * Every suspend function here may be called from the main thread.
  */
 object RailyardEngine : NativeBridge.Listener {
     private const val TAG = "RailyardEngine"
@@ -96,7 +90,7 @@ object RailyardEngine : NativeBridge.Listener {
 
     private val _keepAwake = MutableStateFlow(false)
 
-    /** Whether kernels go on while the screen is off, which takes more battery. */
+    /** Whether kernels go on while the screen is off. */
     val keepAwake: StateFlow<Boolean> = _keepAwake.asStateFlow()
 
     private val _lowStorage = MutableStateFlow<Long?>(null)
@@ -116,7 +110,7 @@ object RailyardEngine : NativeBridge.Listener {
     private val _errors = Channel<String>(Channel.BUFFERED)
     val errors: Flow<String> = _errors.receiveAsFlow()
 
-    /** The IDs of kernels where a graphical program was started, to show its window. */
+    /** The IDs of kernels where a graphical program was started. */
     private val _displayRequests = Channel<String>(Channel.BUFFERED)
     val displayRequests: Flow<String> = _displayRequests.receiveAsFlow()
 
@@ -179,7 +173,6 @@ object RailyardEngine : NativeBridge.Listener {
         _lowStorage.value = appContext.filesDir.usableSpace.takeIf { it < LOW_STORAGE }
     }
 
-    /** The kernel's terminal, made and connected at its first use. */
     fun session(kernelId: String): TerminalSession = sessions[kernelId] ?: synchronized(sessions) {
         sessions[kernelId] ?: TerminalSession(kernelId, appContext).also {
             sessions[kernelId] = it // before output arrives, which looks for it here
@@ -200,7 +193,6 @@ object RailyardEngine : NativeBridge.Listener {
     suspend fun clone(kernel: KernelInfo): KernelInfo =
         change { NativeBridge.clone(kernel.id, NativeBridge.cloneName(kernel.name)) }
 
-    /** Writes a stopped kernel with its disk to a document that the user made for it. */
     suspend fun export(kernel: KernelInfo, to: Uri) = transfer("Exporting ${kernel.name}") {
         try {
             openDocument(to, "wt") { NativeBridge.exportKernel(kernel.id, it) }
@@ -251,7 +243,6 @@ object RailyardEngine : NativeBridge.Listener {
         }
     }
 
-    /** Boots a kernel, or downloads the image that it needs and boots it then. */
     suspend fun start(id: String) = change {
         session(id) // before the first output
         _interruption.update { it?.copy(kernelIds = it.kernelIds - id) }
@@ -267,7 +258,7 @@ object RailyardEngine : NativeBridge.Listener {
 
     suspend fun kill(id: String) = change { NativeBridge.kill(id) }
 
-    /** Shuts a kernel down and removes it with its disk. That may take a while. */
+    /** Shuts the kernel down first, which may take a while. */
     suspend fun delete(kernel: KernelInfo) {
         change { NativeBridge.delete(kernel.id) }
         displays.remove(kernel.id)
@@ -317,7 +308,7 @@ object RailyardEngine : NativeBridge.Listener {
         shares.map { it.host }.filter { it !in used }.forEach(FolderAccess::release)
     }
 
-    // --- NativeBridge.Listener, on Go's threads ---
+    // NativeBridge.Listener, on Go's threads.
 
     override fun onStateChanged() {
         refreshRequests.trySend(Unit)

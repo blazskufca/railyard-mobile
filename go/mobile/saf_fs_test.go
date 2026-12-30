@@ -15,7 +15,7 @@ import (
 	"railyard-mobile/internal/vm"
 )
 
-// dirSafBackend simulates Android's SafBridge over a local temp directory for host tests.
+// dirSafBackend stands in for Android's SafBridge.
 type dirSafBackend struct{ root string }
 
 func inoOf(p string) uint64 {

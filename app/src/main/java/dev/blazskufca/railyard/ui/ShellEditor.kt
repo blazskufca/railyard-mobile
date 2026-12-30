@@ -22,10 +22,10 @@ import io.github.rosemoe.sora.widget.CodeEditor
 import org.eclipse.tm4e.core.registry.IGrammarSource
 import org.eclipse.tm4e.core.registry.IThemeSource
 
-/** Atom's grammar for shell scripts, as VS Code had it (MIT). It gives each part of a script a name. */
+/** Atom's grammar for shell scripts, as VS Code had it (MIT). */
 private const val GRAMMAR = "shellscript/shell-unix-bash.tmLanguage.json"
 
-/** A field for a shell script, in colors: Sora Editor (https://github.com/Rosemoe/sora-editor), which is a View. */
+/** Sora Editor (https://github.com/Rosemoe/sora-editor), which is a View. */
 @Composable
 fun ShellEditor(text: String, onTextChange: (String) -> Unit, isEditable: Boolean, modifier: Modifier = Modifier) {
     val currentOnTextChange by rememberUpdatedState(onTextChange)

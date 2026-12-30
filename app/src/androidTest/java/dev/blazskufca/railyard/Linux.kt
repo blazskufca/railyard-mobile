@@ -73,7 +73,6 @@ class Linux : ExternalResource() {
     /** Not those of the app's list, which is a moment behind what a test did without the app. */
     private fun deleteAll() = runBlocking { NativeBridge.list().forEach { RailyardEngine.delete(it) } }
 
-    /** A small kernel that is not started. */
     fun create(name: String, change: (KernelSpec) -> KernelSpec = { it }): KernelInfo {
         val spec = defaults.getValue(GuestType.BusyBox).copy(name = name, memoryMiB = 128, network = NetworkMode.Off)
         return runBlocking { RailyardEngine.create(change(spec)) }

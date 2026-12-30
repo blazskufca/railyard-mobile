@@ -23,8 +23,7 @@ const (
 	Debian  Guest = "debian"
 )
 
-// NetworkMode is what a kernel can reach. Kernels in the same mode share a
-// network and reach each other by name.
+// Kernels in the same NetworkMode share a network and reach each other by name.
 type NetworkMode string
 
 const (
@@ -43,8 +42,7 @@ type Port struct {
 
 func (p Port) String() string { return fmt.Sprintf("%d:%d/%s", p.Host, p.Guest, p.Proto) }
 
-// Share is a directory of this device (filesystem path or Android SAF content:// tree URI)
-// that the guest mounts.
+// Share is a folder that the guest mounts. Host is a path or a content:// tree URI.
 type Share struct {
 	Host     string `json:"host"`
 	Guest    string `json:"guest"`
@@ -74,7 +72,6 @@ type Spec struct {
 	Created time.Time `json:"created"`
 }
 
-// Limits of a Spec.
 const (
 	MinDiskGiB      = 4 // the size of the kernel's disk template
 	MaxDiskGiB      = 4096
@@ -84,11 +81,11 @@ const (
 	maxShares       = 16
 )
 
-// Defaults is a new kernel's Spec, for the guest. Android tells no app this
-// device's addresses, which NetworkInternet has to know to keep guests from them.
 func Defaults(g Guest) Spec {
 	s := Spec{Guest: g, MemoryMiB: 256, CPUs: 1, DiskGiB: MinDiskGiB, Network: NetworkInternet}
 	if runtime.GOOS == "android" {
+		// Android tells no app this device's addresses, which NetworkInternet has
+		// to know to keep guests from them.
 		s.Network = NetworkHost
 	}
 	if g == Debian {
@@ -119,7 +116,7 @@ type Problem struct{ Field, Text string }
 
 func (p *Problem) Error() string { return p.Text }
 
-// Validate says everything that is wrong with the spec, as Problems.
+// Validate returns every Problem, joined.
 func (s Spec) Validate() error {
 	var errs []error
 	bad := func(field, format string, a ...any) {

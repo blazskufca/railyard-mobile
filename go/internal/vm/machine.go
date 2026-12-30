@@ -19,7 +19,6 @@ import (
 	"railyard-mobile/internal/guest"
 )
 
-// State is where a kernel is in its life.
 type State string
 
 const (
@@ -252,8 +251,7 @@ func (m *Manager) openShare(host string) (virtiofs.FS, io.Closer, error) {
 	return dir, dir, nil
 }
 
-// attend waits for the guest to be up, then sets its console's size, reads
-// its memory statistics, and tells it when to shut down.
+// attend is the host's side of the guest's agent script.
 func (m *Manager) attend(ctx context.Context, vm *machine, r *run, ready *vsock.Listener, sockets *vsock.Device) {
 	unblock := context.AfterFunc(ctx, func() { ready.Close() })
 	defer unblock()
@@ -287,7 +285,7 @@ func (m *Manager) attend(ctx context.Context, vm *machine, r *run, ready *vsock.
 	}
 }
 
-// Memory is how a guest's kernel uses its memory, in bytes.
+// Memory is in bytes.
 type Memory struct {
 	Total     uint64 `json:"total"`
 	Free      uint64 `json:"free"`

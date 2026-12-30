@@ -38,7 +38,6 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_SHARES = 16
 
-/** The folders that the guest mounts. The user picks each one, and the app gets no others. */
 @Composable
 fun SharedFoldersSection(shares: List<ShareSpec>, enabled: Boolean, onChange: (List<ShareSpec>) -> Unit) {
     val scope = rememberCoroutineScope()

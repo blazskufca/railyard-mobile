@@ -14,8 +14,8 @@ import (
 
 var transferStop context.CancelFunc // while a kernel is exported or imported, guarded by mu
 
-// railyard_export writes a kernel to a file that the app opened. Like
-// railyard_import it answers when it is done, and the file stays the app's.
+// railyard_export and railyard_import answer when they are done. The file stays
+// the app's.
 //
 //export railyard_export
 func railyard_export(cid *C.char, fd C.int) *C.char {
