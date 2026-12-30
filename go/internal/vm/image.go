@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/adrianliechti/roomette"
 	"github.com/adrianliechti/roomette/zdisk"
@@ -36,11 +37,14 @@ type images struct {
 	dir string
 	url string
 	sum string
-	mu  sync.Mutex // one download at a time
+	// patience is how long a download may stand still, as one does whose server
+	// is gone without a word.
+	patience time.Duration
+	mu       sync.Mutex // one download at a time
 }
 
 func newImages(root string) *images {
-	return &images{dir: filepath.Join(root, "images"), url: imageURL, sum: imageSum}
+	return &images{dir: filepath.Join(root, "images"), url: imageURL, sum: imageSum, patience: 30 * time.Second}
 }
 
 func (i *images) path() string { return filepath.Join(i.dir, "debian-"+i.sum[:12]+".erofs.zst") }
@@ -97,7 +101,17 @@ func (i *images) fetch(ctx context.Context, progress func(float64)) error {
 
 // download adds to f and sum what comes after the first have bytes, which they
 // have already. A server that does not do parts sends all of it again.
-func (i *images) download(ctx context.Context, f *os.File, have int64, sum hash.Hash, progress func(float64)) error {
+func (i *images) download(ctx context.Context, f *os.File, have int64, sum hash.Hash, progress func(float64)) (err error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stalled := fmt.Errorf("nothing came for %v, so try again", i.patience)
+	watch := time.AfterFunc(i.patience, func() { cancel(stalled) })
+	defer watch.Stop()
+	defer func() {
+		if err != nil && context.Cause(ctx) == stalled {
+			err = stalled // and not that somebody cancelled it
+		}
+	}()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, i.url, nil)
 	if err != nil {
 		return err
@@ -131,8 +145,17 @@ func (i *images) download(ctx context.Context, f *os.File, have int64, sum hash.
 	if resp.ContentLength > 0 {
 		total = have + resp.ContentLength
 	}
-	_, err = io.Copy(io.MultiWriter(f, sum, &counter{n: have, total: total, report: progress}), resp.Body)
+	alive := writerFunc(func() { watch.Reset(i.patience) })
+	_, err = io.Copy(io.MultiWriter(alive, f, sum, &counter{n: have, total: total, report: progress}), resp.Body)
 	return err
+}
+
+// writerFunc is called for every Write.
+type writerFunc func()
+
+func (f writerFunc) Write(p []byte) (int, error) {
+	f()
+	return len(p), nil
 }
 
 type counter struct {

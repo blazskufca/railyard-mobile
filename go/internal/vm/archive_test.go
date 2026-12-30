@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -76,9 +77,20 @@ func TestExportImport(t *testing.T) {
 		t.Errorf("exported settings: %+v", settings)
 	}
 
-	got, err := m.Import(t.Context(), bytes.NewReader(file.Bytes()), nil)
+	during := 0
+	got, err := m.Import(t.Context(), bytes.NewReader(file.Bytes()), func(p float64) {
+		if during == 0 && p > 0.5 {
+			during = len(m.List())
+		}
+	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if during != 1 {
+		t.Errorf("%d kernels while one is imported", during)
+	}
+	if n := len(m.List()); n != 2 {
+		t.Errorf("%d kernels after the import", n)
 	}
 	if got.ID == info.ID || got.Name != "travel-2" || got.CPUs != 2 || got.DiskGiB != 5 || got.Localhost || got.Ports != nil || got.Shares != nil || got.Scripts["rescue"] != "exit" {
 		t.Errorf("imported as %+v", got.Spec)
@@ -171,6 +183,50 @@ func TestImportDropsDeviceSettings(t *testing.T) {
 	}
 	if got.Localhost || len(got.Ports) != 0 || len(got.Shares) != 0 {
 		t.Errorf("imported device settings: %+v", got.Spec)
+	}
+}
+
+func TestImportDiskLargerThanItsSettings(t *testing.T) {
+	m := open(t, t.TempDir())
+	spec := create(t, m, "large", func(s *Spec) { s.DiskGiB = 5 }).Spec
+	spec.DiskGiB = 4
+	got, err := importWithSpec(t, m, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.DiskGiB != 5 {
+		t.Errorf("a disk of 5 GiB is said to have %d", got.DiskGiB)
+	}
+}
+
+func TestCheckExt4(t *testing.T) {
+	const size = 4 << 30
+	le := binary.LittleEndian
+	for _, test := range []struct {
+		name            string
+		blocks, high    uint32
+		blockSize, bits uint32
+		isGood          bool
+	}{
+		{name: "as large as the disk", blocks: size >> 12, blockSize: 2, isGood: true},
+		{name: "larger", blocks: size>>12 + 1, blockSize: 2},
+		{name: "no blocks", blocks: 0, blockSize: 2},
+		{name: "blocks of a size that Linux does not have", blocks: 1, blockSize: 7},
+		{name: "a block size that overflows", blocks: 1 << 31, blockSize: 0xfffffff6},
+		{name: "larger by its high bits", blocks: 1, high: 1, blockSize: 2, bits: 0x80},
+		{name: "high bits that do not count", blocks: 1, high: 1, blockSize: 2, isGood: true},
+	} {
+		begin := make([]byte, superblockEnd)
+		super := begin[1024:]
+		le.PutUint32(super[4:], test.blocks)
+		le.PutUint32(super[0x18:], test.blockSize)
+		le.PutUint16(super[0x38:], 0xef53)
+		le.PutUint32(super[0x60:], test.bits)
+		copy(super[0x78:], "kwdata")
+		le.PutUint32(super[0x150:], test.high)
+		if err := checkExt4(begin, size); (err == nil) != test.isGood || err != nil && !errors.Is(err, ErrDamaged) {
+			t.Errorf("%s: %v", test.name, err)
+		}
 	}
 }
 

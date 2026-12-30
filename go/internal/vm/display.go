@@ -55,8 +55,18 @@ func (r *relay) accept(ctx context.Context, sockets *vsock.Device) (net.Conn, er
 	if err != nil {
 		return nil, err
 	}
-	context.AfterFunc(r.wanted, func() { conn.Close() })
-	return conn, nil
+	return &relayConn{conn, context.AfterFunc(r.wanted, func() { conn.Close() })}, nil
+}
+
+// relayConn also closes when its relay ends, which can be long after its own Close.
+type relayConn struct {
+	net.Conn
+	forget func() bool
+}
+
+func (c *relayConn) Close() error {
+	c.forget()
+	return c.Conn.Close()
 }
 
 // Display waits until the kernel has graphical programs and returns the stream

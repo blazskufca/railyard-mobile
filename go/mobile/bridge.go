@@ -20,8 +20,8 @@ import (
 var (
 	mu         sync.Mutex // guards the rest
 	manager    *vm.Manager
-	consoleSub = map[string]context.CancelFunc{} // by kernel ID
-	fetchStop  context.CancelFunc                // while the Debian image downloads
+	consoleSub = map[string]*subscription{} // by kernel ID
+	fetchStop  context.CancelFunc           // while the Debian image downloads
 )
 
 // reply is what every call that can fail answers, as JSON.
@@ -209,35 +209,56 @@ func railyard_subscribe_console(cid *C.char) {
 	if console == nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
 	mu.Lock()
-	if old, ok := consoleSub[id]; ok {
-		old()
-	}
-	consoleSub[id] = cancel
-	mu.Unlock()
+	defer mu.Unlock()
+	consoleSub[id] = subscribe(console, consoleSub[id], func(out []byte) { sendConsoleData(id, out) })
+}
 
+// subscription hands the output of a console to the app.
+type subscription struct {
+	stop context.CancelFunc
+	done chan struct{} // closed after the last output
+}
+
+// subscribe ends old first, which may be nil: the app takes one output at a time.
+func subscribe(console *vm.Console, old *subscription, send func(out []byte)) *subscription {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &subscription{stop: cancel, done: make(chan struct{})}
 	go func() {
-		for from := int64(0); ; {
+		defer close(s.done)
+		if old != nil {
+			old.end()
+		}
+		// Next returns what is there even after the end.
+		for from := int64(0); ctx.Err() == nil; {
 			out, next, err := console.Next(ctx, from)
 			if err != nil {
 				return
 			}
-			sendConsoleData(id, out)
+			send(out)
 			from = next
 			time.Sleep(consoleInterval)
 		}
 	}()
+	return s
 }
 
+func (s *subscription) end() {
+	s.stop()
+	<-s.done
+}
+
+// railyard_unsubscribe_console returns after the last output.
+//
 //export railyard_unsubscribe_console
 func railyard_unsubscribe_console(cid *C.char) {
 	id := C.GoString(cid)
 	mu.Lock()
-	defer mu.Unlock()
-	if cancel, ok := consoleSub[id]; ok {
-		cancel()
-		delete(consoleSub, id)
+	s := consoleSub[id]
+	delete(consoleSub, id)
+	mu.Unlock()
+	if s != nil {
+		s.end()
 	}
 }
 

@@ -54,7 +54,10 @@ fi
 
 # What xwayland-satellite needs besides, and no package here depends on.
 packages="libxcb-cursor0 libfontconfig1"
-if [ -x /usr/bin/Xwayland ] && ! /sbin/ldconfig -p | grep -q libxcb-cursor.so.0; then
+has() {
+	/sbin/ldconfig -p | grep -q "$1"
+}
+if [ -x /usr/bin/Xwayland ] && ! { has libxcb-cursor.so.0 && has libfontconfig.so.1; }; then
 	if [ "$uid" = 0 ]; then
 		echo "wland: installing $packages, which the windows of X11 programs need" >&2
 		# Without the terminal, which would stop it in a background job.
@@ -91,7 +94,7 @@ if ! running; then
 fi
 
 # The relay took a free X display, which it names here soon after it has its socket.
-tries=20
+tries=50
 until [ -s "$runtime/$display.x11" ] || [ $tries = 0 ]; do
 	tries=$((tries - 1))
 	sleep 0.1

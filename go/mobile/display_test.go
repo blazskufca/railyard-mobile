@@ -6,6 +6,8 @@ import (
 	"io"
 	"net"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestDisplayRecords(t *testing.T) {
@@ -34,4 +36,24 @@ func TestDisplayRecords(t *testing.T) {
 	if err == nil || err == io.EOF || err == io.ErrUnexpectedEOF {
 		t.Errorf("did not reject an oversized header before reading its payload: %v", err)
 	}
+}
+
+// A guest that reads nothing, as one whose relay hangs, must not hold the app.
+func TestDisplayOfAGuestThatHangs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		near, far := net.Pipe()
+		d := &display{conn: near}
+		begin := time.Now()
+		d.send([]byte("record"))
+		if waited := time.Since(begin); waited != sendTimeout {
+			t.Errorf("waited for %v", waited)
+		}
+		d.send([]byte("the next one"))
+		if waited := time.Since(begin); waited != sendTimeout {
+			t.Errorf("the next record waited too, until %v", waited)
+		}
+		if _, err := far.Read(make([]byte, 1)); err != io.EOF {
+			t.Errorf("the stream goes on after a part of a record: %v", err)
+		}
+	})
 }

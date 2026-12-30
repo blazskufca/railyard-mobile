@@ -44,7 +44,8 @@ func (m *Manager) awaitRequests(ctx context.Context, vm *machine, sockets *vsock
 		conn.Close()
 		name, text, _ := strings.Cut(strings.TrimSpace(string(request)), " ")
 		isLink := name == "xdg-open"
-		if err != nil || text == "" || isLink && !validLink.MatchString(text) {
+		isValid := isLink && validLink.MatchString(text) || name == "notify" && text != ""
+		if err != nil || !isValid {
 			continue // not from the command
 		}
 		m.mu.Lock()

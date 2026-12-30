@@ -164,8 +164,10 @@ void host_on_download_progress(double progress, int done, int cancelled, const c
     if (!env || !g_bridge_cls || !g_on_download_progress) return;
     if ((*env)->PushLocalFrame(env, 8) == 0) {
         jstring jerr = err_msg ? (*env)->NewStringUTF(env, err_msg) : NULL;
-        (*env)->CallStaticVoidMethod(env, g_bridge_cls, g_on_download_progress,
-            (jdouble)progress, (jboolean)(done != 0), (jboolean)(cancelled != 0), jerr);
+        if (jerr || !err_msg) {
+            (*env)->CallStaticVoidMethod(env, g_bridge_cls, g_on_download_progress,
+                (jdouble)progress, (jboolean)(done != 0), (jboolean)(cancelled != 0), jerr);
+        }
         (*env)->PopLocalFrame(env, NULL);
     }
     clear_exception(env);
@@ -187,8 +189,11 @@ char *host_saf_call(const char *op, const char *tree_uri, const char *path1, con
         jstring jtree = (*env)->NewStringUTF(env, tree_uri ? tree_uri : "");
         jstring jp1 = (*env)->NewStringUTF(env, path1 ? path1 : "");
         jstring jp2 = (*env)->NewStringUTF(env, path2 ? path2 : "");
-        jstring jres = (jstring)(*env)->CallStaticObjectMethod(env, g_bridge_cls, g_saf_call,
-            jop, jtree, jp1, jp2, (jint)flags);
+        jstring jres = NULL;
+        if (jop && jtree && jp1 && jp2) {
+            jres = (jstring)(*env)->CallStaticObjectMethod(env, g_bridge_cls, g_saf_call,
+                jop, jtree, jp1, jp2, (jint)flags);
+        }
         if (!(*env)->ExceptionCheck(env) && jres) {
             const char *utf = (*env)->GetStringUTFChars(env, jres, NULL);
             if (utf) {
@@ -210,10 +215,12 @@ int host_saf_open_fd(const char *tree_uri, const char *rel_path, const char *mod
         jstring jtree = (*env)->NewStringUTF(env, tree_uri ? tree_uri : "");
         jstring jpath = (*env)->NewStringUTF(env, rel_path ? rel_path : "");
         jstring jmode = (*env)->NewStringUTF(env, mode ? mode : "r");
-        jint res = (*env)->CallStaticIntMethod(env, g_bridge_cls, g_saf_open_fd,
-            jtree, jpath, jmode, (jboolean)(create != 0));
-        if (!(*env)->ExceptionCheck(env)) {
-            fd = (int)res;
+        if (jtree && jpath && jmode) {
+            jint res = (*env)->CallStaticIntMethod(env, g_bridge_cls, g_saf_open_fd,
+                jtree, jpath, jmode, (jboolean)(create != 0));
+            if (!(*env)->ExceptionCheck(env)) {
+                fd = (int)res;
+            }
         }
         (*env)->PopLocalFrame(env, NULL);
     }

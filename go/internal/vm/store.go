@@ -104,7 +104,7 @@ func (s *store) read(id string) (Spec, error) {
 	if spec.Guest != BusyBox && spec.Guest != Debian {
 		return Spec{}, fmt.Errorf("unknown guest %q", spec.Guest)
 	}
-	spec.nameImage()
+	spec.adapt()
 	return spec, nil
 }
 

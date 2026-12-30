@@ -111,8 +111,14 @@ func checkExt4(begin []byte, size int64) error {
 	if hasChecksum && le.Uint32(super[0x3fc:]) != ^crc32.Checksum(super[:0x3fc], crc32.MakeTable(crc32.Castagnoli)) {
 		return fmt.Errorf("%w: the checksum of its disk's superblock is wrong", ErrDamaged)
 	}
-	blocks, blockBits := le.Uint32(super[4:]), 10+le.Uint32(super[0x18:])
-	if int64(blocks) > size>>blockBits {
+	blocks, blockSize := uint64(le.Uint32(super[4:])), le.Uint32(super[0x18:])
+	if is64bit := le.Uint32(super[0x60:])&0x80 != 0; is64bit {
+		blocks |= uint64(le.Uint32(super[0x150:])) << 32
+	}
+	if blocks == 0 || blockSize > 6 { // which is 64 KiB, as 0 is 1 KiB
+		return fmt.Errorf("%w: its disk's superblock is not valid", ErrDamaged)
+	}
+	if blocks > uint64(size)>>(10+blockSize) {
 		return fmt.Errorf("%w: its disk is smaller than the file system on it", ErrDamaged)
 	}
 	return nil

@@ -133,10 +133,17 @@ func (m *Manager) List() []Info {
 	m.mu.Lock()
 	vms := slices.Clone(m.vms)
 	m.mu.Unlock()
-	out := make([]Info, len(vms))
-	for i, vm := range vms {
-		out[i] = vm.info()
-		out[i].DiskBytes = diskUsage(m.store.disk(out[i].ID))
+	out := make([]Info, 0, len(vms))
+	for _, vm := range vms {
+		vm.mu.Lock()
+		unmade := vm.unmade
+		vm.mu.Unlock()
+		if unmade {
+			continue
+		}
+		info := vm.info()
+		info.DiskBytes = diskUsage(m.store.disk(info.ID))
+		out = append(out, info)
 	}
 	return out
 }
@@ -170,7 +177,7 @@ func (m *Manager) add(spec Spec, fill func(disk string) error) (Info, error) {
 		return Info{}, err
 	}
 	vm := newMachine(spec)
-	vm.busy = true
+	vm.busy, vm.unmade = true, true
 	m.mu.Lock()
 	err := m.nameFree(spec)
 	if err == nil && m.closed {
@@ -187,7 +194,9 @@ func (m *Manager) add(spec Spec, fill func(disk string) error) (Info, error) {
 		m.drop(vm)
 		return Info{}, err
 	}
-	vm.setBusy(false)
+	vm.mu.Lock()
+	vm.busy, vm.unmade = false, false
+	vm.mu.Unlock()
 	m.changed()
 	return m.Get(spec.ID)
 }

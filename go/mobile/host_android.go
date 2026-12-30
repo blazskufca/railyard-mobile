@@ -10,6 +10,7 @@ package main
 import "C"
 
 import (
+	"strings"
 	"unsafe"
 )
 
@@ -45,7 +46,7 @@ func sendRequest(id string, isLink bool, text string) {
 func notifyDownloadProgress(progress float64, done, cancelled bool, errMsg string) {
 	var cerr *C.char
 	if errMsg != "" {
-		cerr = C.CString(errMsg)
+		cerr = C.CString(strings.ToValidUTF8(errMsg, "\uFFFD")) // it may quote a server, and JNI takes only text
 		defer C.free(unsafe.Pointer(cerr))
 	}
 	d, c := C.int(0), C.int(0)

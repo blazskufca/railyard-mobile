@@ -51,6 +51,8 @@ type machine struct {
 	relay   *relay // whose display to show
 	// busy keeps a kernel from starting while its files are copied or removed.
 	busy bool
+	// unmade is until it has its files. It only takes the name, and List leaves it out.
+	unmade bool
 }
 
 // run is one start of a machine, with the restarts that the guest asks for.
@@ -268,6 +270,9 @@ func (m *Manager) attend(ctx context.Context, vm *machine, r *run, ready *vsock.
 	vm.mu.Unlock()
 	m.changed()
 
+	if r.stopping() {
+		return // as below, before anything else has to wait for the guest
+	}
 	m.sendSize(ctx, vm, sockets)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()

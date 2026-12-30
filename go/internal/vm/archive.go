@@ -111,7 +111,8 @@ func (m *Manager) Import(ctx context.Context, r io.Reader, progress func(float64
 		return Info{}, err
 	}
 	spec.Name, spec.Localhost, spec.Ports, spec.Shares = m.freeName(spec.Name), false, nil, nil
-	spec.nameImage()
+	spec.adapt()
+	spec.DiskGiB = max(spec.DiskGiB, int((h.Size+1<<30-1)>>30)) // or the settings would hide its real size
 	return m.add(spec, func(disk string) error {
 		f, err := os.OpenFile(disk, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {

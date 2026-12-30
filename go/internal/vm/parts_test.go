@@ -284,6 +284,33 @@ func TestFetchImage(t *testing.T) {
 	}
 }
 
+func TestFetchImageFromAServerThatHangs(t *testing.T) {
+	hang := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/half" {
+			w.Write([]byte("half"))
+			w.(http.Flusher).Flush()
+		}
+		<-hang
+	}))
+	defer srv.Close()
+	defer close(hang)
+	for _, path := range []string{"/none", "/half"} {
+		i := newImages(t.TempDir())
+		i.url, i.patience = srv.URL+path, 100*time.Millisecond
+		// The app says nothing of a download that is cancelled.
+		if err := i.fetch(t.Context(), nil); err == nil || errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "nothing came") {
+			t.Errorf("%s: %v", path, err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(10*time.Millisecond, cancel)
+		i.patience = time.Minute
+		if err := i.fetch(ctx, nil); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s, cancelled: %v", path, err)
+		}
+	}
+}
+
 func TestConsoleReset(t *testing.T) {
 	for _, test := range []struct{ name, output, want string }{
 		{"at the shell", "$ ", "\x1b[?1047l"},

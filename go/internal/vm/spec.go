@@ -103,10 +103,13 @@ var (
 	validGuestPath = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 )
 
-// nameImage fills in the image of a kernel from before Spec.Image.
-func (s *Spec) nameImage() {
-	if s.Guest == Debian && s.Image == "" {
+// adapt makes a Spec that was saved long ago or on another device fit this one.
+func (s *Spec) adapt() {
+	if s.Guest == Debian && s.Image == "" { // from before there was Spec.Image
 		s.Image = firstImageSum
+	}
+	if s.Network == NetworkInternet { // which Android does not have: see Defaults
+		s.Network = Defaults(s.Guest).Network
 	}
 }
 

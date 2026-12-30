@@ -23,8 +23,8 @@ func railyard_export(cid *C.char, fd C.int) *C.char {
 		if err := m.Export(ctx, C.GoString(cid), f, everyPercent(notifyTransferProgress)); err != nil {
 			return nil, err
 		}
-		// Some providers hand out a pipe, which cannot be synced.
-		if err := f.Sync(); err != nil && !errors.Is(err, unix.EINVAL) {
+		// Some providers hand out a pipe or a file of their own, which cannot be synced.
+		if err := f.Sync(); err != nil && !errors.Is(err, unix.EINVAL) && !errors.Is(err, errors.ErrUnsupported) {
 			return nil, err
 		}
 		return nil, nil

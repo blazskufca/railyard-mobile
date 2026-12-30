@@ -480,7 +480,7 @@ func TestRequests(t *testing.T) {
 	if _, status := sh(t, m, id, "xdg-open /etc/passwd"); status != 2 {
 		t.Errorf("xdg-open of a file exits with %d", status)
 	}
-	for _, bad := range []string{"xdg-open", "notify", "xdg-open file:///etc/passwd", "xdg-open 'intent://x#Intent;end'", "xdg-open 'https://a b'"} {
+	for _, bad := range []string{"xdg-open", "notify", "xdg-open file:///etc/passwd", "xdg-open 'intent://x#Intent;end'", "xdg-open 'https://a b'", "other text"} {
 		must(t, m, id, "until "+raw+bad+" 2> /dev/null; do sleep 0.1; done")
 	}
 	for command, want := range map[string]string{
