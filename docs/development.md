@@ -30,6 +30,8 @@ Requires `ANDROID_HOME` (SDK + NDK), Go 1.27+, and JDK 21 or newer:
 ./gradlew installDebug     # for development, 2-3 times slower
 ```
 
+Go optimizes the engine for what `go/mobile/default.pgo` says is hot ([PGO](https://go.dev/doc/pgo)). `./profile-go.sh` makes that file anew, from what all kinds of programs do in Debian kernels: run it after an update of roomette or Go. It needs QEMU's user mode, for the architecture that your computer is not.
+
 The release build is signed with the debug key. To publish it, set a key of your own in `app/build.gradle.kts`.
 
 ## Test

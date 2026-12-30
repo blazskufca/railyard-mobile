@@ -19,6 +19,15 @@ const slow = 5 * time.Minute
 func fetchImage(t *testing.T, m *Manager) {
 	t.Helper()
 	var err error
+	if image := os.Getenv("RAILYARD_IMAGE"); image != "" { // a file that is there already
+		if err = os.MkdirAll(m.images.dir, 0o755); err == nil {
+			err = os.Symlink(image, m.images.path())
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	for range 3 { // the network is not what is tested
 		if err = m.FetchImage(t.Context(), nil); err == nil {
 			return
