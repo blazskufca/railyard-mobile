@@ -57,3 +57,13 @@ GitHub also boots Debian and runs the app on an emulator, for every push. [Devel
 ## Built with
 
 [roomette](https://github.com/adrianliechti/roomette) runs the kernels, [wland](https://github.com/pithings/wland) and [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) show their windows, [termlib](https://github.com/connectbot/termlib) is the terminal, and [Sora Editor](https://github.com/Rosemoe/sora-editor) edits the scripts.
+
+## License
+
+Railyard's own code is under the [MIT License](LICENSE). What it includes from other projects keeps its license:
+
+- The Linux kernel and BusyBox, which come with roomette: [GPL-2.0](https://github.com/adrianliechti/roomette#license)
+- wland: [MIT and MPL-2.0](app/src/main/assets/display/wland/LICENSE)
+- xwayland-satellite: [MPL-2.0](go/internal/guest/wland/LICENSE.xwayland-satellite)
+- termlib: [Apache-2.0](https://github.com/connectbot/termlib/blob/main/LICENSE)
+- Sora Editor: [LGPL-2.1](https://github.com/Rosemoe/sora-editor/blob/main/LICENSE), with [Atom's grammar for shell](app/src/main/assets/shellscript/LICENSE) (MIT)
