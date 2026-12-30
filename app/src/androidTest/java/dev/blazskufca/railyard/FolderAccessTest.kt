@@ -19,5 +19,8 @@ class FolderAccessTest {
             val tree = DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", id)
             assertEquals(id, label, FolderAccess.label(tree))
         }
+        // Elsewhere a colon means nothing.
+        val other = DocumentsContract.buildTreeDocumentUri("no.such.app", "home:12")
+        assertEquals("home:12", FolderAccess.label(other))
     }
 }

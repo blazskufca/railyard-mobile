@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +40,10 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.blazskufca.railyard.R
 import dev.blazskufca.railyard.service.DisplaySession
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
+
+private val PAGE_RETRY = 1.seconds
 
 /**
  * The windows of a kernel's graphical programs. They are drawn by a page in the app's assets, with
@@ -82,11 +85,19 @@ fun DisplayScreen(
 
     Box(Modifier.fillMaxSize()) {
         // Android may end the process that draws the page, to have its memory. A new view gets the
-        // windows again, as the programs are not in there.
-        var generation by remember { mutableIntStateOf(0) }
-        key(generation) {
+        // windows again, as the programs are not in there. It comes once someone looks, and not at
+        // once, as Android would only end one after the other while there is no memory.
+        var isGone by remember { mutableStateOf(false) }
+        if (isGone) {
+            LaunchedEffect(isVisible) {
+                if (isVisible) {
+                    delay(PAGE_RETRY)
+                    isGone = false
+                }
+            }
+        } else {
             AndroidView(
-                factory = { context -> DisplayView(context, session, onGone = { generation++ }).also { view = it } },
+                factory = { context -> DisplayView(context, session, onGone = { isGone = true }).also { view = it } },
                 onRelease = {
                     if (view === it) view = null
                     it.release()

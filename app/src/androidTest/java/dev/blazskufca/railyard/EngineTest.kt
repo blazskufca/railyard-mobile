@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor.MODE_CREATE
 import android.os.ParcelFileDescriptor.MODE_READ_ONLY
 import android.os.ParcelFileDescriptor.MODE_READ_WRITE
 import androidx.core.content.getSystemService
+import androidx.core.net.toUri
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import dev.blazskufca.railyard.bridge.BridgeException
@@ -131,6 +132,19 @@ class EngineTest {
             archive.open(MODE_READ_ONLY, NativeBridge::importKernel)
         }
         assertEquals(setOf(original.id, copy.id), NativeBridge.list().map { it.id }.toSet())
+    }
+
+    /** Another app has the file, and what it throws must not end this one with its kernels. */
+    @Test
+    fun aFileThatAnotherAppRefusesIsAnError() {
+        val kernel = linux.create("refused")
+        val file = "content://dev.blazskufca.railyard.test.refusing/file".toUri()
+        for (refusal in listOf(
+            assertThrows(BridgeException::class.java) { runBlocking { RailyardEngine.export(kernel, file) } },
+            assertThrows(BridgeException::class.java) { runBlocking { RailyardEngine.import(file) } },
+        )) {
+            assertEquals("Android could not open the file", refusal.message)
+        }
     }
 
     @Test

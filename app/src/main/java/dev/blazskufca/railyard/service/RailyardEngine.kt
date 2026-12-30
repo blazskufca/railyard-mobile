@@ -16,7 +16,6 @@ import dev.blazskufca.railyard.bridge.KernelSpec
 import dev.blazskufca.railyard.bridge.KernelState
 import dev.blazskufca.railyard.bridge.NativeBridge
 import dev.blazskufca.railyard.bridge.NeedsImageException
-import dev.blazskufca.railyard.bridge.ShareSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -132,6 +131,7 @@ object RailyardEngine : NativeBridge.Listener {
                     _interruption.value = Interruption(ran, appContext.exitReason(preferences.getInt(PROCESS, 0)))
                 }
                 refresh()
+                releaseForgottenFolders()
                 _state.value = EngineState.Ready(info)
             } catch (e: BridgeException) {
                 Log.e(TAG, "The engine did not start", e)
@@ -187,7 +187,7 @@ object RailyardEngine : NativeBridge.Listener {
     suspend fun update(spec: KernelSpec) {
         val old = kernels.value.find { it.id == spec.id }
         change { NativeBridge.update(spec) }
-        releaseUnusedFolders(old?.spec?.shares.orEmpty())
+        releaseUnusedFolders(old?.spec?.shares.orEmpty().map { it.host })
     }
 
     suspend fun clone(kernel: KernelInfo): KernelInfo =
@@ -224,15 +224,20 @@ object RailyardEngine : NativeBridge.Listener {
         }.await()
     }
 
-    private fun <T> openDocument(uri: Uri, mode: String, block: (fileDescriptor: Int) -> T): T = try {
-        val file = appContext.contentResolver.openFileDescriptor(uri, mode) ?: throw IOException("no file")
-        file.use { block(it.fd) }
-    } catch (e: IOException) {
-        Log.w(TAG, "Opening $uri failed", e)
-        throw BridgeException("Android could not open the file")
-    } catch (e: SecurityException) {
-        Log.w(TAG, "Opening $uri failed", e)
-        throw BridgeException("Android did not allow access to the file")
+    private fun <T> openDocument(uri: Uri, mode: String, block: (fileDescriptor: Int) -> T): T {
+        val file = try {
+            appContext.contentResolver.openFileDescriptor(uri, mode) ?: throw IOException("no file")
+        } catch (e: Exception) { // a provider may throw anything, such as for a mode that it does not have
+            Log.w(TAG, "Opening $uri failed", e)
+            throw BridgeException(
+                if (e is SecurityException) {
+                    "Android did not allow access to the file"
+                } else {
+                    "Android could not open the file"
+                },
+            )
+        }
+        return file.use { block(it.fd) }
     }
 
     private fun deleteDocument(uri: Uri) {
@@ -263,10 +268,10 @@ object RailyardEngine : NativeBridge.Listener {
         change { NativeBridge.delete(kernel.id) }
         displays.remove(kernel.id)
         sessions.remove(kernel.id)?.let {
-            NativeBridge.unsubscribeConsole(it.kernelId)
+            withContext(Dispatchers.IO) { NativeBridge.unsubscribeConsole(it.kernelId) } // waits for the last output
             withContext(Dispatchers.Main) { it.close() }
         }
-        releaseUnusedFolders(kernel.spec.shares)
+        releaseUnusedFolders(kernel.spec.shares.map { it.host })
     }
 
     fun stopAll() {
@@ -303,9 +308,17 @@ object RailyardEngine : NativeBridge.Listener {
         putInt(PROCESS, Process.myPid())
     }
 
-    private suspend fun releaseUnusedFolders(shares: List<ShareSpec>) = withContext(Dispatchers.IO) {
+    private suspend fun releaseUnusedFolders(hosts: Collection<String>) = withContext(Dispatchers.IO) {
         val used = kernels.value.flatMap { it.spec.shares }.map { it.host }
-        shares.map { it.host }.filter { it !in used }.forEach(FolderAccess::release)
+        hosts.filter { it !in used }.forEach(FolderAccess::release)
+    }
+
+    /**
+     * Those that the user picked in a form and then did not save. Android keeps only so many, and
+     * takes back the oldest. A damaged kernel does not tell which are its own.
+     */
+    private suspend fun releaseForgottenFolders() {
+        if (kernels.value.none { it.state == KernelState.Broken }) releaseUnusedFolders(FolderAccess.grants().keys)
     }
 
     // NativeBridge.Listener, on Go's threads.

@@ -145,8 +145,14 @@ class RailyardViewModel : ViewModel() {
     fun delete(kernel: KernelInfo) = act {
         val kernels = uiState.value.kernels
         val index = kernels.indexOfFirst { it.id == kernel.id }
-        selectedId.value = (kernels.getOrNull(index + 1) ?: kernels.getOrNull(index - 1))?.id
-        engine.delete(kernel)
+        val next = (kernels.getOrNull(index + 1) ?: kernels.getOrNull(index - 1))?.id
+        selectedId.value = next // before the kernel is gone, which would show the first one for a moment
+        try {
+            engine.delete(kernel)
+        } catch (e: BridgeException) {
+            selectedId.compareAndSet(next, kernel.id) // unless the user went on to another one
+            throw e
+        }
         notices.send("Deleted ${kernel.name}")
     }
 

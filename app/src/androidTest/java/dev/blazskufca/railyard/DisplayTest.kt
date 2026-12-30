@@ -1,6 +1,15 @@
 package dev.blazskufca.railyard
 
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.webkit.WebViewFeature
@@ -8,10 +17,12 @@ import dev.blazskufca.railyard.bridge.KernelSpec
 import dev.blazskufca.railyard.bridge.NativeBridge
 import dev.blazskufca.railyard.bridge.NativeBridge.DisplayEvent
 import dev.blazskufca.railyard.bridge.ShareSpec
+import dev.blazskufca.railyard.service.DisplaySession
 import dev.blazskufca.railyard.service.RailyardEngine
 import dev.blazskufca.railyard.ui.DisplayScreen
 import dev.blazskufca.railyard.ui.theme.RailyardTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -95,6 +106,57 @@ class DisplayTest {
             )
             assertEquals(log, 0, status)
         }
+    }
+
+    @Test
+    fun aPageThatEndedComesBackOnceSomeoneLooks() {
+        var isVisible by mutableStateOf(true)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun page(): WebView? {
+                var page: WebView? = null
+                scenario.onActivity { page = it.window.decorView.findWebView() }
+                return page
+            }
+            fun awaitPage(isThere: Boolean, other: WebView? = null): WebView? {
+                val deadline = SystemClock.elapsedRealtime() + TIMEOUT
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    val page = page()
+                    if ((page != null) == isThere && (page == null || page !== other)) return page
+                    Thread.sleep(50)
+                }
+                throw AssertionError(if (isThere) "No new page" else "The page is still there")
+            }
+            scenario.onActivity {
+                it.setContent {
+                    RailyardTheme {
+                        DisplayScreen(
+                            session = remember { DisplaySession("none") },
+                            isRunning = true,
+                            isVisible = isVisible,
+                            isFullscreen = false,
+                            onToggleFullscreen = {},
+                        )
+                    }
+                }
+            }
+            val first = awaitPage(isThere = true)
+            scenario.onActivity { first?.loadUrl("chrome://crash") }
+            val second = awaitPage(isThere = true, other = first)
+
+            scenario.onActivity { isVisible = false }
+            scenario.onActivity { second?.loadUrl("chrome://crash") }
+            awaitPage(isThere = false)
+            Thread.sleep(2500)
+            assertNull("a page that nobody looks at", page())
+            scenario.onActivity { isVisible = true }
+            awaitPage(isThere = true)
+        }
+    }
+
+    private fun View.findWebView(): WebView? = when (this) {
+        is WebView -> this
+        is ViewGroup -> children.firstNotNullOfOrNull { it.findWebView() }
+        else -> null
     }
 
     private fun start(change: (KernelSpec) -> KernelSpec = { it }): String =

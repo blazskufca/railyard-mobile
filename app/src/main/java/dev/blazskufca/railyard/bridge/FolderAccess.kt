@@ -49,12 +49,13 @@ object FolderAccess {
 
     /** A name to show for the folder, such as "Documents/Work". */
     fun label(tree: Uri): String {
-        // Folders of the device have IDs such as "primary:Documents/Work" or "1234-5678:Photos".
         val id = DocumentsContract.getTreeDocumentId(tree)
+        if (tree.authority != DEVICE_STORAGE) return displayName(tree, id) ?: id
+        // Folders of the device have IDs such as "primary:Documents/Work" or "1234-5678:Photos".
         val volume = id.substringBefore(':')
         val path = id.substringAfter(':', "")
         return when {
-            ':' !in id -> displayName(tree, id) ?: id
+            ':' !in id -> id
             volume == "home" -> "Documents/$path".trimEnd('/') // so named by Android 10 and older
             path.isEmpty() -> if (volume == "primary") "Internal storage" else volume
             volume == "primary" -> path
@@ -62,9 +63,14 @@ object FolderAccess {
         }
     }
 
-    private fun displayName(tree: Uri, id: String): String? = resolver.query(
-        DocumentsContract.buildDocumentUriUsingTree(tree, id),
-        arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-        null, null, null,
-    )?.use { if (it.moveToFirst()) it.getString(0) else null }
+    private fun displayName(tree: Uri, id: String): String? = try {
+        resolver.query(
+            DocumentsContract.buildDocumentUriUsingTree(tree, id),
+            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+            null, null, null,
+        )?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (e: Exception) { // a provider may throw anything, and it is only a name
+        Log.w(TAG, "$tree does not tell its name", e)
+        null
+    }
 }
