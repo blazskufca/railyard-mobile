@@ -2,6 +2,7 @@ package vm
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -16,16 +17,18 @@ import (
 )
 
 // An exported kernel is a .tar.zst file with the two files of its directory:
-// vm.json, and after it data.ext4. Any computer can unpack it. The Debian image
-// is not in there: vm.json names it, and every railyard can download it.
+// vm.json, and after it data.ext4. The Debian image is not in there: vm.json
+// names it, and every railyard can download it.
 
-// ErrNotExport is Import's error for a file that Export did not write.
 var ErrNotExport = errors.New("this file is not a kernel that Railyard exported")
+
+// ErrDamaged is also for a disk that Linux would not mount.
+var ErrDamaged = errors.New("this file is damaged or incomplete")
 
 // maxSpecBytes is far more than any vm.json has.
 const maxSpecBytes = 1 << 20
 
-// Export writes a stopped kernel to w. Its published ports and shared folders
+// Export writes a stopped kernel to w. Its ports, localhost and shared folders
 // stay out: they are this device's. progress gets how much is done, from 0 to 1.
 func (m *Manager) Export(ctx context.Context, id string, w io.Writer, progress func(float64)) error {
 	vm, err := m.findReadable(id)
@@ -42,7 +45,7 @@ func (m *Manager) Export(ctx context.Context, id string, w io.Writer, progress f
 		return err
 	}
 	defer disk.Close()
-	spec.ID, spec.Ports, spec.Shares = "", nil, nil
+	spec.ID, spec.Localhost, spec.Ports, spec.Shares = "", false, nil, nil
 
 	// Half of the CPUs, so that the app and running kernels keep some.
 	z, err := zstd.NewWriter(w,
@@ -79,8 +82,7 @@ func writeArchive(ctx context.Context, w io.Writer, spec Spec, disk *os.File, pr
 	return t.Close()
 }
 
-// Import makes a kernel of what Export wrote. It gets another name if there is
-// a kernel with its own.
+// Import gives the kernel another name if its own is taken.
 func (m *Manager) Import(ctx context.Context, r io.Reader, progress func(float64)) (Info, error) {
 	z, err := zstd.NewReader(r)
 	if err != nil {
@@ -97,22 +99,43 @@ func (m *Manager) Import(ctx context.Context, r io.Reader, progress func(float64
 		return Info{}, ErrNotExport
 	}
 	h, err := t.Next()
-	if err != nil || h.Name != diskFile || h.Size > MaxDiskGiB<<30 {
+	if err != nil || h.Name != diskFile || h.Size < superblockEnd || h.Size > MaxDiskGiB<<30 {
 		return Info{}, ErrNotExport
 	}
-	spec.Name, spec.Ports, spec.Shares = m.freeName(spec.Name), nil, nil
-	spec.nameImage()
+	data := bufio.NewReader(tracked(ctx, exported{t}, h.Size, progress))
+	begin, err := data.Peek(superblockEnd)
+	if err == nil {
+		err = checkExt4(begin, h.Size)
+	}
+	if err != nil {
+		return Info{}, err
+	}
+	spec.Name, spec.Localhost, spec.Ports, spec.Shares = m.freeName(spec.Name), false, nil, nil
+	spec.adapt()
+	spec.DiskGiB = max(spec.DiskGiB, int((h.Size+1<<30-1)>>30)) // or the settings would hide its real size
 	return m.add(spec, func(disk string) error {
 		f, err := os.OpenFile(disk, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return err
 		}
-		err = writeSparse(newDiskFile{f, m.needSpace}, tracked(ctx, t, h.Size, progress), h.Size)
-		if errors.Is(err, io.ErrUnexpectedEOF) {
-			err = fmt.Errorf("the file ends too early: %w", err)
+		err = writeSparse(newDiskFile{f, m.needSpace}, data, h.Size)
+		if err == nil {
+			// The checksum of all that was read is at the end of the file.
+			_, err = io.Copy(io.Discard, tracked(ctx, exported{z}, 0, nil))
 		}
 		return errors.Join(err, grow(f, spec.DiskGiB), f.Sync(), f.Close())
 	})
+}
+
+// exported reads what Export wrote. An error in that is one of the file.
+type exported struct{ io.Reader }
+
+func (e exported) Read(p []byte) (int, error) {
+	n, err := e.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		err = fmt.Errorf("%w: %w", ErrDamaged, err)
+	}
+	return n, err
 }
 
 // writeSparse leaves holes where the data is zero.

@@ -14,8 +14,8 @@ import (
 
 var transferStop context.CancelFunc // while a kernel is exported or imported, guarded by mu
 
-// railyard_export writes a kernel to a file that the app opened. Like
-// railyard_import it answers when it is done, and the file stays the app's.
+// railyard_export and railyard_import answer when they are done. The file stays
+// the app's.
 //
 //export railyard_export
 func railyard_export(cid *C.char, fd C.int) *C.char {
@@ -23,8 +23,8 @@ func railyard_export(cid *C.char, fd C.int) *C.char {
 		if err := m.Export(ctx, C.GoString(cid), f, everyPercent(notifyTransferProgress)); err != nil {
 			return nil, err
 		}
-		// Some providers hand out a pipe, which cannot be synced.
-		if err := f.Sync(); err != nil && !errors.Is(err, unix.EINVAL) {
+		// Some providers hand out a pipe or a file of their own, which cannot be synced.
+		if err := f.Sync(); err != nil && !errors.Is(err, unix.EINVAL) && !errors.Is(err, errors.ErrUnsupported) {
 			return nil, err
 		}
 		return nil, nil

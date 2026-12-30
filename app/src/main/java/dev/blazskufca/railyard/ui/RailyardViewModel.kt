@@ -39,7 +39,6 @@ data class MainUiState(
     val current: KernelInfo? = null,
 )
 
-/** What the screen shows of the [RailyardEngine]: the selected kernel, its tab, and messages. */
 class RailyardViewModel : ViewModel() {
     private val engine = RailyardEngine
     private val selectedId = MutableStateFlow<String?>(null)
@@ -53,6 +52,7 @@ class RailyardViewModel : ViewModel() {
     val transfer = engine.transfer
     val keepAwake = engine.keepAwake
     val lowStorage = engine.lowStorage
+    val interruption = engine.interruption
 
     private val _tab = MutableStateFlow(DetailTab.Console)
     val tab: StateFlow<DetailTab> = _tab.asStateFlow()
@@ -120,7 +120,7 @@ class RailyardViewModel : ViewModel() {
 
     fun cancelTransfer() = engine.cancelTransfer()
 
-    /** Makes a kernel and boots it. [onError] is about its settings, which the user can correct. */
+    /** [onError] is only about the settings, which the user can correct. */
     fun create(spec: KernelSpec, onCreated: () -> Unit, onError: (String) -> Unit) = act {
         val kernel = try {
             engine.create(spec)
@@ -145,12 +145,20 @@ class RailyardViewModel : ViewModel() {
     fun delete(kernel: KernelInfo) = act {
         val kernels = uiState.value.kernels
         val index = kernels.indexOfFirst { it.id == kernel.id }
-        selectedId.value = (kernels.getOrNull(index + 1) ?: kernels.getOrNull(index - 1))?.id
-        engine.delete(kernel)
+        val next = (kernels.getOrNull(index + 1) ?: kernels.getOrNull(index - 1))?.id
+        selectedId.value = next // before the kernel is gone, which would show the first one for a moment
+        try {
+            engine.delete(kernel)
+        } catch (e: BridgeException) {
+            selectedId.compareAndSet(next, kernel.id) // unless the user went on to another one
+            throw e
+        }
         notices.send("Deleted ${kernel.name}")
     }
 
     fun cancelDownload() = engine.cancelDownload()
+
+    fun dismissInterruption() = engine.dismissInterruption()
 
     fun setKeepAwake(keepAwake: Boolean) = engine.setKeepAwake(keepAwake)
 

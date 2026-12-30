@@ -26,15 +26,18 @@ import kotlinx.serialization.Serializable
 import java.io.FileNotFoundException
 import java.util.UUID
 
+private const val TAG = "SafBridge"
+
+/** The provider of the device's own storage, whose document IDs are paths. */
+internal const val DEVICE_STORAGE = "com.android.externalstorage.documents"
+
 /**
- * Shows the guests a folder that the user picked, through Android's Storage Access Framework: the
- * other half of go/mobile/saf_fs.go. That way the app needs no access to all files.
+ * The other half of go/mobile/saf_fs.go: the folders that the user picked, through Android's Storage
+ * Access Framework. That way the app needs no access to all files.
  *
- * Go calls this on threads of its own. Only names and attributes come through here. For a file's
- * contents Go gets a file descriptor and reads and writes at full speed.
+ * Go calls this on threads of its own. For a file's contents it gets a file descriptor.
  */
 object SafBridge {
-    private const val TAG = "SafBridge"
     private const val RENAME_NOREPLACE = 1
 
     private lateinit var resolver: ContentResolver
@@ -43,7 +46,7 @@ object SafBridge {
         resolver = context.contentResolver
     }
 
-    /** Does [op] and answers with a [Reply] as JSON. Paths are relative to the tree, "." is itself. */
+    /** Answers with a [Reply] as JSON. Paths are relative to the tree, "." is itself. */
     fun call(op: String, treeUri: String, path: String, newPath: String, flags: Int): String {
         val reply = try {
             val tree = DocumentTree(resolver, treeUri.toUri())
@@ -63,11 +66,13 @@ object SafBridge {
         return BridgeJson.encodeToString(reply)
     }
 
-    /** Opens a file, or makes it, and answers with a descriptor that is Go's to close, or with -errno. */
+    /**
+     * Opens a file, or makes one that must not be there yet, and answers with a descriptor that is Go's
+     * to close, or with -errno.
+     */
     fun openFd(treeUri: String, path: String, mode: String, create: Boolean): Int = try {
         val tree = DocumentTree(resolver, treeUri.toUri())
-        val file = tree.find(path)
-            ?: if (create) tree.create(path, mimeType(path)) else throw errno(ENOENT)
+        val file = if (create) tree.create(path, mimeType(path)) else tree.get(path)
         if (file.isDirectory) throw errno(EISDIR)
         val descriptor = try {
             resolver.openFileDescriptor(file.uri, mode)
@@ -101,7 +106,7 @@ object SafBridge {
         FileSystemStat(blockSizeLong, blockCountLong, freeBlocksLong, availableBlocksLong)
     }
 
-    // --- The JSON of saf_fs.go ---
+    // The JSON of saf_fs.go.
 
     @Serializable
     private class Reply(
@@ -213,18 +218,15 @@ private class DocumentTree(private val resolver: ContentResolver, private val tr
         delete(folder)
     }
 
-    /**
-     * Gives a file another path, in place of what is there if [replace] is set. Android cannot
-     * replace a file, so the old one steps aside and comes back if the rename fails.
-     */
+    /** Android cannot replace a file, so the old one steps aside and comes back if the rename fails. */
     fun rename(from: String, to: String, replace: Boolean) {
         val source = get(from)
         requireValidName(split(to).second)
         val target = find(to)
         if (target != null) {
-            if (target.id.equals(source.id, ignoreCase = true)) {
-                // One file under two spellings: Android's storage does not tell them apart.
-                if (target.id != source.id) setName(setName(source.uri, temporaryName()), split(to).second)
+            // One file under two spellings: Android's storage does not tell them apart.
+            if (target.id.equals(source.id, ignoreCase = treeUri.authority == DEVICE_STORAGE)) {
+                if (target.id != source.id) respell(source, split(to).second)
                 return
             }
             if (!replace) throw errno(EEXIST)
@@ -236,10 +238,24 @@ private class DocumentTree(private val resolver: ContentResolver, private val tr
         try {
             move(source, from, to)
         } catch (e: Exception) {
-            aside?.let { setName(it, target.name) }
+            if (aside != null) undo { setName(aside, target.name) }
             throw e
         }
-        aside?.let { DocumentsContract.deleteDocument(resolver, it) }
+        try {
+            aside?.let { DocumentsContract.deleteDocument(resolver, it) }
+        } catch (e: Exception) {
+            Log.w(TAG, "$aside stays behind", e) // the rename itself has worked
+        }
+    }
+
+    private fun respell(source: DocumentFile, name: String) {
+        val aside = setName(source.uri, temporaryName())
+        try {
+            setName(aside, name)
+        } catch (e: Exception) {
+            undo { setName(aside, source.name) }
+            throw e
+        }
     }
 
     private fun move(source: DocumentFile, from: String, to: String) {
@@ -255,12 +271,30 @@ private class DocumentTree(private val resolver: ContentResolver, private val tr
         val isNameTaken = source.name != newName && find("$newParent/${source.name}") != null
         val start = if (isNameTaken) setName(source.uri, temporaryName()) else source.uri
         val moved = try {
-            DocumentsContract.moveDocument(resolver, start, oldFolder.uri, newFolder.uri) ?: throw errno(EIO)
+            setFolder(start, oldFolder, newFolder)
         } catch (e: Exception) {
-            if (isNameTaken) setName(start, source.name)
+            if (isNameTaken) undo { setName(start, source.name) }
             throw e
         }
-        if (isNameTaken || source.name != newName) setName(moved, newName)
+        if (source.name == newName) return
+        try {
+            setName(moved, newName)
+        } catch (e: Exception) {
+            undo {
+                val back = setFolder(moved, newFolder, oldFolder)
+                if (isNameTaken) setName(back, source.name)
+            }
+            throw e
+        }
+    }
+
+    /** For after a failure, which is what the program is to hear of and not of one in here. */
+    private inline fun undo(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            Log.w(TAG, "A file stays where a failed rename left it", e)
+        }
     }
 
     /** Android's storage would silently put a "_" for these. [create] finds that out by itself. */
@@ -273,6 +307,10 @@ private class DocumentTree(private val resolver: ContentResolver, private val tr
     /** Answers with the document's new URI, as its ID may hold its name. */
     private fun setName(document: Uri, name: String): Uri =
         DocumentsContract.renameDocument(resolver, document, name) ?: throw errno(EIO)
+
+    /** Answers with the document's new URI too. */
+    private fun setFolder(document: Uri, from: DocumentFile, to: DocumentFile): Uri =
+        DocumentsContract.moveDocument(resolver, document, from.uri, to.uri) ?: throw errno(EIO)
 
     private fun delete(document: DocumentFile) {
         if (!DocumentsContract.deleteDocument(resolver, document.uri)) throw errno(EIO)
@@ -321,8 +359,6 @@ private class DocumentTree(private val resolver: ContentResolver, private val tr
     private fun temporaryName() = ".railyard-${UUID.randomUUID()}"
 
     private companion object {
-        const val DEVICE_STORAGE = "com.android.externalstorage.documents"
-
         val COLUMNS = arrayOf(
             Document.COLUMN_DOCUMENT_ID,
             Document.COLUMN_DISPLAY_NAME,

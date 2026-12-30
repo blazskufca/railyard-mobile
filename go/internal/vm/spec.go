@@ -23,8 +23,7 @@ const (
 	Debian  Guest = "debian"
 )
 
-// NetworkMode is what a kernel can reach. Kernels in the same mode share a
-// network and reach each other by name.
+// Kernels in the same NetworkMode share a network and reach each other by name.
 type NetworkMode string
 
 const (
@@ -33,17 +32,17 @@ const (
 	NetworkHost     NetworkMode = "host"     // also the LAN and this computer's localhost
 )
 
-// Port publishes a guest port on 127.0.0.1.
+// Port publishes a guest port on 127.0.0.1, or on every IPv4 address of this device.
 type Port struct {
 	Proto string `json:"proto"` // tcp or udp
 	Host  uint16 `json:"host"`
 	Guest uint16 `json:"guest"`
+	LAN   bool   `json:"lan,omitempty"`
 }
 
 func (p Port) String() string { return fmt.Sprintf("%d:%d/%s", p.Host, p.Guest, p.Proto) }
 
-// Share is a directory of this device (filesystem path or Android SAF content:// tree URI)
-// that the guest mounts.
+// Share is a folder that the guest mounts. Host is a path or a content:// tree URI.
 type Share struct {
 	Host     string `json:"host"`
 	Guest    string `json:"guest"`
@@ -60,16 +59,19 @@ type Spec struct {
 	CPUs      int         `json:"cpus"`
 	DiskGiB   int         `json:"disk_gib"`
 	Network   NetworkMode `json:"network"`
+	Localhost bool        `json:"localhost,omitempty"` // the guest and this device reach each other's ports there
 	Ports     []Port      `json:"ports,omitempty"`
 	Shares    []Share     `json:"shares,omitempty"`
 	User      string      `json:"user,omitempty"` // whose password Debian's console asks for, instead of being root's
+	// Scripts are the kernel's own versions of the app's scripts, by name. All
+	// others are the app's, and change with it.
+	Scripts map[string]string `json:"scripts,omitempty"`
 	// Image is the checksum of the Debian image that the disk was made on. The
 	// disk holds only what changed since, so it is of no use on another one.
 	Image   string    `json:"image,omitempty"`
 	Created time.Time `json:"created"`
 }
 
-// Limits of a Spec.
 const (
 	MinDiskGiB      = 4 // the size of the kernel's disk template
 	MaxDiskGiB      = 4096
@@ -79,11 +81,11 @@ const (
 	maxShares       = 16
 )
 
-// Defaults is a new kernel's Spec, for the guest. Android tells no app this
-// device's addresses, which NetworkInternet has to know to keep guests from them.
 func Defaults(g Guest) Spec {
 	s := Spec{Guest: g, MemoryMiB: 256, CPUs: 1, DiskGiB: MinDiskGiB, Network: NetworkInternet}
 	if runtime.GOOS == "android" {
+		// Android tells no app this device's addresses, which NetworkInternet has
+		// to know to keep guests from them.
 		s.Network = NetworkHost
 	}
 	if g == Debian {
@@ -101,10 +103,13 @@ var (
 	validGuestPath = regexp.MustCompile(`^/[A-Za-z0-9._/-]+$`)
 )
 
-// nameImage fills in the image of a kernel from before Spec.Image.
-func (s *Spec) nameImage() {
-	if s.Guest == Debian && s.Image == "" {
+// adapt makes a Spec that was saved long ago or on another device fit this one.
+func (s *Spec) adapt() {
+	if s.Guest == Debian && s.Image == "" { // from before there was Spec.Image
 		s.Image = firstImageSum
+	}
+	if s.Network == NetworkInternet { // which Android does not have: see Defaults
+		s.Network = Defaults(s.Guest).Network
 	}
 }
 
@@ -114,7 +119,7 @@ type Problem struct{ Field, Text string }
 
 func (p *Problem) Error() string { return p.Text }
 
-// Validate says everything that is wrong with the spec, as Problems.
+// Validate returns every Problem, joined.
 func (s Spec) Validate() error {
 	var errs []error
 	bad := func(field, format string, a ...any) {
@@ -148,6 +153,9 @@ func (s Spec) Validate() error {
 	case NetworkInternet, NetworkHost:
 	default:
 		bad("network", "unknown network mode %q", s.Network)
+	}
+	if s.Localhost && s.Network != NetworkHost {
+		bad("network", "a shared localhost needs the local network")
 	}
 	ports := map[string]bool{}
 	for _, p := range s.Ports {
@@ -186,81 +194,4 @@ func (s Spec) Validate() error {
 		bad("image", "it was made on a Debian image that this version of Railyard does not have; a newer version may")
 	}
 	return errors.Join(errs...)
-}
-
-// ParsePorts reads ports as "8080:80, 5353:53/udp". A lone number is the
-// same port on both sides.
-func ParsePorts(text string) ([]Port, error) {
-	var ports []Port
-	for _, f := range fields(text) {
-		p := Port{Proto: "tcp"}
-		spec, proto, ok := strings.Cut(f, "/")
-		if ok {
-			p.Proto = strings.ToLower(proto)
-		}
-		host, guest, ok := strings.Cut(spec, ":")
-		if !ok {
-			guest = host
-		}
-		var err error
-		if p.Host, err = port(host); err == nil {
-			p.Guest, err = port(guest)
-		}
-		if err != nil || (p.Proto != "tcp" && p.Proto != "udp") {
-			return nil, fmt.Errorf("port %q must look like 8080:80 or 5353:53/udp", f)
-		}
-		ports = append(ports, p)
-	}
-	return ports, nil
-}
-
-// FormatPorts is what ParsePorts reads.
-func FormatPorts(ports []Port) string {
-	var out []string
-	for _, p := range ports {
-		s := fmt.Sprintf("%d:%d", p.Host, p.Guest)
-		if p.Proto != "tcp" {
-			s += "/" + p.Proto
-		}
-		out = append(out, s)
-	}
-	return strings.Join(out, ", ")
-}
-
-// ParseShares reads one folder a line, as "/home/me/src:/mnt/src" with ":ro"
-// after it for one that the guest may only read.
-func ParseShares(text string) ([]Share, error) {
-	var shares []Share
-	for line := range strings.Lines(text) {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		s := Share{Writable: true}
-		rest := strings.TrimSuffix(line, ":rw")
-		if r, ok := strings.CutSuffix(line, ":ro"); ok {
-			rest, s.Writable = r, false
-		}
-		// The host's path may hold a colon; the guest's may not.
-		i := strings.LastIndex(rest, ":")
-		if i <= 0 || i == len(rest)-1 {
-			return nil, fmt.Errorf("shared folder %q must look like /home/me/src:/mnt/src or /home/me/src:/mnt/src:ro", line)
-		}
-		s.Host, s.Guest = rest[:i], rest[i+1:]
-		shares = append(shares, s)
-	}
-	return shares, nil
-}
-
-// FormatShares is what ParseShares reads.
-func FormatShares(shares []Share) string {
-	var out []string
-	for _, s := range shares {
-		line := s.Host + ":" + s.Guest
-		if !s.Writable {
-			line += ":ro"
-		}
-		out = append(out, line)
-	}
-	return strings.Join(out, "\n")
 }

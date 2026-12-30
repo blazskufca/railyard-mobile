@@ -15,7 +15,7 @@ import (
 	"railyard-mobile/internal/vm"
 )
 
-// dirSafBackend simulates Android's SafBridge over a local temp directory for host tests.
+// dirSafBackend stands in for Android's SafBridge.
 type dirSafBackend struct{ root string }
 
 func inoOf(p string) uint64 {
@@ -106,8 +106,6 @@ func (b *dirSafBackend) OpenFd(_ string, rel, mode string, create bool) int {
 		flags = syscall.O_RDWR
 	case "rwt":
 		flags = syscall.O_RDWR | syscall.O_TRUNC
-	case "w":
-		flags = syscall.O_WRONLY
 	}
 	if create {
 		flags |= syscall.O_CREAT | syscall.O_EXCL
@@ -169,6 +167,9 @@ func TestSafFSBasicOperations(t *testing.T) {
 	}
 	if err := fs.Rmdir("sub"); err != nil {
 		t.Fatalf("Rmdir: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sub")); !os.IsNotExist(err) {
+		t.Errorf("the directory after Rmdir: %v", err)
 	}
 }
 

@@ -3,6 +3,7 @@
     public static void onStateChanged();
     public static void onConsoleData(java.lang.String, byte[]);
     public static void onDisplayEvent(java.lang.String, int, byte[]);
+    public static void onRequest(java.lang.String, boolean, byte[]);
     public static void onTransferProgress(double);
     public static void onDownloadProgress(double, boolean, boolean, java.lang.String);
     public static java.lang.String safCall(java.lang.String, java.lang.String, java.lang.String, java.lang.String, int);

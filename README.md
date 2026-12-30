@@ -1,97 +1,59 @@
+<div align="center">
+
+<img src="docs/icon.svg" width="96" alt="">
+
 # Railyard Mobile
 
-Native Android (Kotlin + Jetpack Compose) frontend for Railyard’s Go/roomette WebAssembly Linux kernel engine—no Wails, no `InMemoryDexClassLoader`, and no full-device storage permission.
+Real Linux kernels in an Android app. No root needed.
 
-## Architecture
+[![Tests](https://github.com/blazskufca/railyard-mobile/actions/workflows/tests.yml/badge.svg)](https://github.com/blazskufca/railyard-mobile/actions/workflows/tests.yml)
+![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack_Compose-7F52FF?logo=kotlin&logoColor=white)
+![Go](https://img.shields.io/badge/Go-engine-00ADD8?logo=go&logoColor=white)
 
-```
-ui/        Compose screens and RailyardViewModel (what is selected and shown)
-service/   RailyardEngine (state of all kernels), TerminalSession, KernelService
-bridge/    NativeBridge (JNI), SafBridge (shared folders), models
-go/mobile/ C-shared library: JNI in jni_bridge_android.c, its Go side in bridge.go
-go/internal/  The VM engine
-```
+</div>
 
-- **Go engine (`go/`)** — Compiles via `c-shared` + standard Android JNI (`JNI_OnLoad`) into `app/src/main/jniLibs/<abi>/librailyard.so`. Calls answer with JSON. All of them run off the main thread, and the engine reports changes and console output through callbacks.
-- **Console output** — Go collects it for 8 ms before it hands it over, so a guest that prints a lot costs a hundred JNI calls per second and not thousands. When a guest stops, `Console.reset` readies the terminal for the next boot.
-- **Native terminal (`org.connectbot:termlib`)** — ConnectBot’s Compose + `libvterm` terminal emulator with scrollback, pinch-to-zoom, selection + magnifying glass, URL detection, and IME input. `TerminalModeTracker` and `TuiScroll` add swipe scrolling in full-screen programs.
-- **Graphical programs (`DisplayScreen.kt`, `assets/display/`, `go/mobile/display.go`)** — The Display tab of a Debian kernel shows the windows of Wayland and X11 programs. See below.
-- **Per-folder sharing via Android SAF (`SafBridge.kt` + `go/mobile/saf_fs.go`)** — Shared folders use `ACTION_OPEN_DOCUMENT_TREE` with persisted per-folder URI permissions instead of `MANAGE_EXTERNAL_STORAGE`. Metadata uses `DocumentsContract`, while file I/O detaches a real Linux file descriptor so Go’s `virtiofs` reads/writes at native speed.
-- **Background execution (`KernelService`)** — Android foreground service (`specialUse`) that runs while a kernel does, or while Debian is downloaded or a kernel exported or imported. See below.
+> [!WARNING]
+> **This is experimental.** Expect bugs, and keep a copy of what matters to you elsewhere.
+>
+> **Do not treat it as a sandbox.** The JIT in [roomette](https://github.com/adrianliechti/roomette) that runs the kernels is young and big, and it runs inside the app itself. A program that breaks out of Linux can do what the app can, such as read your shared folders and your other kernels. Run only what you trust.
 
-## Graphical programs
+<div align="center">
 
-In the console of a Debian kernel:
+<img src="https://github.com/user-attachments/assets/e285acff-7078-4ce7-99c4-0b8dcee51812" width="30%" alt="Creating a Debian kernel"> <img src="https://github.com/user-attachments/assets/29ba214a-4eb3-4abf-b0f1-fb29a0e5323c" width="30%" alt="The console of a Debian kernel"> <img src="https://github.com/user-attachments/assets/28f116a3-284f-4db3-ace1-1b39cc25041b" width="30%" alt="An X11 calculator on the Display tab">
 
-```sh
-apt-get update
-apt-get install -y foot && wland foot &                          # Wayland
-apt-get install -y xwayland x11-apps && wland xcalc &            # X11
-```
+</div>
 
-`wland PROGRAM` starts the program and has the app show the Display tab. Every user of the guest can do that and has windows of their own: the tab shows those of the user who started a program last. The parts are from [wland](https://github.com/pithings/wland) (MIT and MPL-2.0) and [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) (MPL-2.0):
+## Features
 
-```
-program → wlandr (Wayland server in the guest) → AF_VSOCK → Go → JNI → WebView (wland's viewer)
-```
+- **BusyBox or Debian**: a small shell that starts at once, or Debian 13 with `apt`
+- **A proper terminal**: scrollback, selection, pinch to zoom, and the keys that a phone's keyboard lacks
+- **Graphical programs**: Wayland and X11 windows on the Display tab
+- **Shared folders**: only the ones that you pick, without access to all files
+- **Ports**: open Linux's on the phone, or to other devices in the network
+- **Links and notifications**: `xdg-open` and `notify` in Linux reach the phone
+- **Export and import**: a whole kernel as one `.tar.zst` file
 
-- The relay `wlandr` keeps the windows, so programs go on while the tab is closed, and the page gets them again when it comes back.
-- Nothing listens on the network, and the page can load only the app's assets.
-- There is no GPU. Programs draw in software, and only what changed goes to the screen.
-- X11 programs get a finger as touch, which most take as a click. One that watches the mouse only, such as `xeyes`, does not follow it.
-- `./update-wland.sh` fetches another version of both. The relay and the viewer must be of the same release.
-
-## Console user
-
-The console of a Debian kernel is root's, without a password. To have it ask for the password of somebody else, with BusyBox init or systemd, add the user, stop the kernel and set Settings → **Console user**:
-
-```sh
-apt-get install -y sudo && useradd -m -s /bin/bash -G sudo ada && passwd ada
-```
-
-If Linux has no such user, or one without a password, the console is root's and says so. This is not a lock: who has the phone can empty the setting.
-
-## In the background
-
-Kernels go on while another app is open. Once the screen is off, Android lets the phone sleep, and they pause until it wakes. **Run while the screen is off**, below the list of kernels, keeps the phone awake while a kernel runs, which takes more battery. Downloads, exports and imports do that by themselves, and a download that was cut off goes on from where it was.
-
-## Storage
-
-A kernel's disk takes only the space that Linux has written to, so it can be larger than what the phone has left. Linux cannot know, and its file system breaks off when a write fails. So with less than 384 MiB free, running kernels are shut down cleanly, and with less than 512 MiB none is started, created, cloned or imported. The app warns below 1 GiB.
-
-A kernel whose settings cannot be read is listed as damaged and can only be deleted. One whose settings are merely not valid can be corrected in Settings.
-
-## Export and import
-
-Settings → **Export** writes a stopped kernel to one `.tar.zst` file, and **Import** in the list of kernels makes a kernel of it, on this device or another. Published ports and shared folders are not in the file. A Debian kernel's disk has what changed since the Debian image, which every device downloads by itself. `vm.json` has the checksum of that image, as the disk is of no use on another one.
-
-On a computer, to get at the files:
-
-```sh
-tar --zstd -xSf desk.tar.zst             # vm.json and data.ext4
-sudo mount -o loop,ro data.ext4 /mnt
-```
+The [guide](docs/guide.md) explains how each of them works.
 
 ## Build
 
-Requires `ANDROID_HOME` (SDK + NDK), Go 1.27+, and JDK 21 or newer:
+You need the Android SDK and NDK (`ANDROID_HOME`), Go 1.27+ and JDK 21+:
 
 ```sh
-# 1. Build Go native libraries (arm64-v8a and x86_64), again after each change in go/
-./build-go.sh
-
-# 2. Install on a connected device
-./gradlew installRelease   # optimized: judge the speed of the UI by this one
-./gradlew installDebug     # for development, 2-3 times slower
+./build-go.sh              # the engine, again after each change in go/
+./gradlew installRelease   # on the connected device
 ```
-
-The release build is signed with the debug key. To publish it, set a key of your own in `app/build.gradle.kts`.
 
 ## Test
 
 ```sh
 ./gradlew testDebugUnitTest
-cd go && go vet ./... && go test ./...
+cd go && go test ./...
 ```
 
-`RAILYARD_DEBIAN=1 go test ./internal/vm` also boots Debian, and runs a Wayland and an X11 program.
+GitHub also boots Debian and runs the app on an emulator, for every push. [Development](docs/development.md) has the details, and the architecture.
+
+## Built with
+
+[roomette](https://github.com/adrianliechti/roomette) runs the kernels, [wland](https://github.com/pithings/wland) and [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) show their windows, [termlib](https://github.com/connectbot/termlib) is the terminal, and [Sora Editor](https://github.com/Rosemoe/sora-editor) edits the scripts.

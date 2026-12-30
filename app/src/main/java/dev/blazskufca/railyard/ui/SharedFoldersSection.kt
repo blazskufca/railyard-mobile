@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,7 +38,6 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_SHARES = 16
 
-/** The folders that the guest mounts. The user picks each one, and the app gets no others. */
 @Composable
 fun SharedFoldersSection(shares: List<ShareSpec>, enabled: Boolean, onChange: (List<ShareSpec>) -> Unit) {
     val scope = rememberCoroutineScope()
@@ -80,13 +77,11 @@ fun SharedFoldersSection(shares: List<ShareSpec>, enabled: Boolean, onChange: (L
     }
 
     LabeledSection("Shared folders") {
-        Text(
-            text = "Pick individual folders to mount in Linux. Android only grants Railyard access to the folders you choose.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        HelpText(
+            "Pick individual folders to mount in Linux. Android only grants Railyard access to the folders you choose.",
         )
         shares.forEachIndexed { index, share ->
-            ShareCard(
+            SharedFolder(
                 share = share,
                 isGranted = grants?.containsKey(share.host) ?: true,
                 canWrite = grants?.get(share.host) ?: share.writable,
@@ -114,7 +109,7 @@ fun SharedFoldersSection(shares: List<ShareSpec>, enabled: Boolean, onChange: (L
 }
 
 @Composable
-private fun ShareCard(
+private fun SharedFolder(
     share: ShareSpec,
     isGranted: Boolean,
     canWrite: Boolean,
@@ -123,70 +118,63 @@ private fun ShareCard(
     onRemove: () -> Unit,
     onGrantAgain: () -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 12.dp),
+    Column {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    painterResource(if (isGranted) R.drawable.ic_folder else R.drawable.ic_warning),
-                    contentDescription = null,
-                    tint = if (isGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            Icon(
+                painterResource(if (isGranted) R.drawable.ic_folder else R.drawable.ic_warning),
+                contentDescription = null,
+                tint = if (isGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = share.label.ifBlank { share.host },
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Column(Modifier.weight(1f)) {
+                if (!isGranted) {
                     Text(
-                        text = share.label.ifBlank { share.host },
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text = "Folder permission revoked",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
-                    if (!isGranted) {
-                        Text(
-                            text = "Folder permission revoked",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-                if (!isGranted && enabled) {
-                    OutlinedButton(onClick = onGrantAgain) { Text("Re-grant") }
-                }
-                IconButton(onClick = onRemove, enabled = enabled) {
-                    Icon(painterResource(R.drawable.ic_delete), contentDescription = "Remove folder")
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(end = 8.dp),
-            ) {
-                OutlinedTextField(
-                    value = share.guest,
-                    onValueChange = { onChange(share.copy(guest = it)) },
-                    label = { Text("Mount point") },
-                    singleLine = true,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                )
-                val isWritable = share.writable && canWrite
-                FilterChip(
-                    selected = isWritable,
-                    onClick = { onChange(share.copy(writable = !share.writable)) },
-                    enabled = enabled && canWrite,
-                    label = { Text(if (isWritable) "RW" else "RO") },
-                    leadingIcon = {
-                        Icon(
-                            painterResource(if (isWritable) R.drawable.ic_lock_open else R.drawable.ic_lock),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                )
+            if (!isGranted && enabled) {
+                OutlinedButton(onClick = onGrantAgain) { Text("Re-grant") }
             }
+            IconButton(onClick = onRemove, enabled = enabled) {
+                Icon(painterResource(R.drawable.ic_delete), contentDescription = "Remove folder")
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FormField(
+                label = "Mount point",
+                value = share.guest,
+                onValueChange = { onChange(share.copy(guest = it)) },
+                enabled = enabled,
+                modifier = Modifier.weight(1f),
+            )
+            val isWritable = share.writable && canWrite
+            FilterChip(
+                selected = isWritable,
+                onClick = { onChange(share.copy(writable = !share.writable)) },
+                enabled = enabled && canWrite,
+                label = { Text(if (isWritable) "RW" else "RO") },
+                leadingIcon = {
+                    Icon(
+                        painterResource(if (isWritable) R.drawable.ic_lock_open else R.drawable.ic_lock),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+            )
         }
     }
 }

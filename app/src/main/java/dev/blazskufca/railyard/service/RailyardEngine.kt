@@ -1,8 +1,10 @@
 package dev.blazskufca.railyard.service
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
+import android.os.Process
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.content.edit
@@ -11,9 +13,9 @@ import dev.blazskufca.railyard.bridge.EngineInfo
 import dev.blazskufca.railyard.bridge.FolderAccess
 import dev.blazskufca.railyard.bridge.KernelInfo
 import dev.blazskufca.railyard.bridge.KernelSpec
+import dev.blazskufca.railyard.bridge.KernelState
 import dev.blazskufca.railyard.bridge.NativeBridge
 import dev.blazskufca.railyard.bridge.NeedsImageException
-import dev.blazskufca.railyard.bridge.ShareSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,18 +45,13 @@ sealed interface EngineState {
     data class Failed(val message: String) : EngineState
 }
 
-/** The Debian image on its way, and the kernels to start once it is here. */
+/** Of the Debian image. */
 data class Download(val progress: Float = 0f, val startWhenDone: Set<String> = emptySet())
 
-/** A kernel on its way into a file or out of one. */
+/** An export or import of a kernel. */
 data class Transfer(val title: String, val progress: Float = 0f)
 
-/**
- * What has to go on while the app is in the background.
- *
- * @property tasks what the app itself is doing, for the user
- * @property keepAwake whether the user wants kernels to run while the screen is off
- */
+/** What has to go on while the app is in the background. [tasks] are texts for the user. */
 data class Work(val kernels: Int = 0, val tasks: List<String> = emptyList(), val keepAwake: Boolean = false) {
     val isAny: Boolean get() = kernels > 0 || tasks.isNotEmpty()
 
@@ -63,14 +60,15 @@ data class Work(val kernels: Int = 0, val tasks: List<String> = emptyList(), val
 }
 
 /**
- * The kernels and their terminals. They belong to the process and not to the UI, so they outlive
- * rotation, leaving the app and the Activity itself.
+ * The kernels and their terminals. They belong to the process, so they outlive the Activity.
  *
- * Every suspend function here may be called from the main thread: the work is done on others.
+ * Every suspend function here may be called from the main thread.
  */
 object RailyardEngine : NativeBridge.Listener {
     private const val TAG = "RailyardEngine"
     private const val KEEP_AWAKE = "keep_awake"
+    private const val RUNNING = "running"
+    private const val PROCESS = "process"
     private const val LOW_STORAGE = 1L shl 30
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -91,13 +89,18 @@ object RailyardEngine : NativeBridge.Listener {
 
     private val _keepAwake = MutableStateFlow(false)
 
-    /** Whether kernels go on while the screen is off, which takes more battery. */
+    /** Whether kernels go on while the screen is off. */
     val keepAwake: StateFlow<Boolean> = _keepAwake.asStateFlow()
 
     private val _lowStorage = MutableStateFlow<Long?>(null)
 
     /** How many bytes of storage are free, if that is little. */
     val lowStorage: StateFlow<Long?> = _lowStorage.asStateFlow()
+
+    private val _interruption = MutableStateFlow<Interruption?>(null)
+
+    /** Set at the start if Android ended the app while kernels ran, until the user has decided about them. */
+    val interruption: StateFlow<Interruption?> = _interruption.asStateFlow()
 
     val work: StateFlow<Work> = combine(download, transfer, kernels, keepAwake) { _, _, _, _ -> currentWork() }
         .stateIn(scope, SharingStarted.Eagerly, Work())
@@ -106,7 +109,7 @@ object RailyardEngine : NativeBridge.Listener {
     private val _errors = Channel<String>(Channel.BUFFERED)
     val errors: Flow<String> = _errors.receiveAsFlow()
 
-    /** The IDs of kernels where a graphical program was started, to show its window. */
+    /** The IDs of kernels where a graphical program was started. */
     private val _displayRequests = Channel<String>(Channel.BUFFERED)
     val displayRequests: Flow<String> = _displayRequests.receiveAsFlow()
 
@@ -123,7 +126,12 @@ object RailyardEngine : NativeBridge.Listener {
                 NativeBridge.listener = this@RailyardEngine // which loads the native library
                 val dataDir = File(appContext.filesDir, "railyard").apply { mkdirs() }
                 val info = NativeBridge.init(dataDir.absolutePath)
+                val ran = preferences.getStringSet(RUNNING, null).orEmpty() // before refresh() replaces it
+                if (ran.isNotEmpty()) {
+                    _interruption.value = Interruption(ran, appContext.exitReason(preferences.getInt(PROCESS, 0)))
+                }
                 refresh()
+                releaseForgottenFolders()
                 _state.value = EngineState.Ready(info)
             } catch (e: BridgeException) {
                 Log.e(TAG, "The engine did not start", e)
@@ -156,12 +164,15 @@ object RailyardEngine : NativeBridge.Listener {
         preferences.edit { putBoolean(KEEP_AWAKE, keepAwake) }
     }
 
+    fun dismissInterruption() {
+        _interruption.value = null
+    }
+
     @SuppressLint("UsableSpace") // the caches that Android could clear are of no use to a disk that grows
     fun checkStorage() {
         _lowStorage.value = appContext.filesDir.usableSpace.takeIf { it < LOW_STORAGE }
     }
 
-    /** The kernel's terminal, made and connected at its first use. */
     fun session(kernelId: String): TerminalSession = sessions[kernelId] ?: synchronized(sessions) {
         sessions[kernelId] ?: TerminalSession(kernelId, appContext).also {
             sessions[kernelId] = it // before output arrives, which looks for it here
@@ -176,13 +187,12 @@ object RailyardEngine : NativeBridge.Listener {
     suspend fun update(spec: KernelSpec) {
         val old = kernels.value.find { it.id == spec.id }
         change { NativeBridge.update(spec) }
-        releaseUnusedFolders(old?.spec?.shares.orEmpty())
+        releaseUnusedFolders(old?.spec?.shares.orEmpty().map { it.host })
     }
 
     suspend fun clone(kernel: KernelInfo): KernelInfo =
         change { NativeBridge.clone(kernel.id, NativeBridge.cloneName(kernel.name)) }
 
-    /** Writes a stopped kernel with its disk to a document that the user made for it. */
     suspend fun export(kernel: KernelInfo, to: Uri) = transfer("Exporting ${kernel.name}") {
         try {
             openDocument(to, "wt") { NativeBridge.exportKernel(kernel.id, it) }
@@ -214,15 +224,20 @@ object RailyardEngine : NativeBridge.Listener {
         }.await()
     }
 
-    private fun <T> openDocument(uri: Uri, mode: String, block: (fileDescriptor: Int) -> T): T = try {
-        val file = appContext.contentResolver.openFileDescriptor(uri, mode) ?: throw IOException("no file")
-        file.use { block(it.fd) }
-    } catch (e: IOException) {
-        Log.w(TAG, "Opening $uri failed", e)
-        throw BridgeException("Android could not open the file")
-    } catch (e: SecurityException) {
-        Log.w(TAG, "Opening $uri failed", e)
-        throw BridgeException("Android did not allow access to the file")
+    private fun <T> openDocument(uri: Uri, mode: String, block: (fileDescriptor: Int) -> T): T {
+        val file = try {
+            appContext.contentResolver.openFileDescriptor(uri, mode) ?: throw IOException("no file")
+        } catch (e: Exception) { // a provider may throw anything, such as for a mode that it does not have
+            Log.w(TAG, "Opening $uri failed", e)
+            throw BridgeException(
+                if (e is SecurityException) {
+                    "Android did not allow access to the file"
+                } else {
+                    "Android could not open the file"
+                },
+            )
+        }
+        return file.use { block(it.fd) }
     }
 
     private fun deleteDocument(uri: Uri) {
@@ -233,9 +248,9 @@ object RailyardEngine : NativeBridge.Listener {
         }
     }
 
-    /** Boots a kernel, or downloads the image that it needs and boots it then. */
     suspend fun start(id: String) = change {
         session(id) // before the first output
+        _interruption.update { it?.copy(kernelIds = it.kernelIds - id) }
         try {
             NativeBridge.start(id)
         } catch (_: NeedsImageException) {
@@ -248,15 +263,15 @@ object RailyardEngine : NativeBridge.Listener {
 
     suspend fun kill(id: String) = change { NativeBridge.kill(id) }
 
-    /** Shuts a kernel down and removes it with its disk. That may take a while. */
+    /** Shuts the kernel down first, which may take a while. */
     suspend fun delete(kernel: KernelInfo) {
         change { NativeBridge.delete(kernel.id) }
         displays.remove(kernel.id)
         sessions.remove(kernel.id)?.let {
-            NativeBridge.unsubscribeConsole(it.kernelId)
+            withContext(Dispatchers.IO) { NativeBridge.unsubscribeConsole(it.kernelId) } // waits for the last output
             withContext(Dispatchers.Main) { it.close() }
         }
-        releaseUnusedFolders(kernel.spec.shares)
+        releaseUnusedFolders(kernel.spec.shares.map { it.host })
     }
 
     fun stopAll() {
@@ -282,15 +297,31 @@ object RailyardEngine : NativeBridge.Listener {
     /** One at a time, so that an older list never replaces a newer one. */
     private suspend fun refresh() = refreshing.withLock {
         _kernels.value = NativeBridge.list()
+        rememberRunning()
         checkStorage()
     }
 
-    private suspend fun releaseUnusedFolders(shares: List<ShareSpec>) = withContext(Dispatchers.IO) {
-        val used = kernels.value.flatMap { it.spec.shares }.map { it.host }
-        shares.map { it.host }.filter { it !in used }.forEach(FolderAccess::release)
+    /** For the next start, in case Android ends the app. Nothing is written if nothing changed. */
+    private fun rememberRunning() = preferences.edit {
+        val running = kernels.value.filter { it.state == KernelState.Booting || it.state == KernelState.Running }
+        putStringSet(RUNNING, running.map { it.id }.toSet())
+        putInt(PROCESS, Process.myPid())
     }
 
-    // --- NativeBridge.Listener, on Go's threads ---
+    private suspend fun releaseUnusedFolders(hosts: Collection<String>) = withContext(Dispatchers.IO) {
+        val used = kernels.value.flatMap { it.spec.shares }.map { it.host }
+        hosts.filter { it !in used }.forEach(FolderAccess::release)
+    }
+
+    /**
+     * Those that the user picked in a form and then did not save. Android keeps only so many, and
+     * takes back the oldest. A damaged kernel does not tell which are its own.
+     */
+    private suspend fun releaseForgottenFolders() {
+        if (kernels.value.none { it.state == KernelState.Broken }) releaseUnusedFolders(FolderAccess.grants().keys)
+    }
+
+    // NativeBridge.Listener, on Go's threads.
 
     override fun onStateChanged() {
         refreshRequests.trySend(Unit)
@@ -305,6 +336,15 @@ object RailyardEngine : NativeBridge.Listener {
             _displayRequests.trySend(kernelId)
         } else {
             displays[kernelId]?.receive(event, record)
+        }
+    }
+
+    override fun onRequest(kernelId: String, isLink: Boolean, text: String) {
+        val kernel = kernels.value.find { it.id == kernelId } ?: return
+        try {
+            appContext.answerRequest(kernel, isLink, text)
+        } catch (_: ActivityNotFoundException) {
+            _errors.trySend("No app on this phone opens $text")
         }
     }
 

@@ -9,12 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/**
- * The way between a kernel's graphical programs and the page that shows their windows. The programs
- * live in the guest and go on without a page, so nothing is lost when the UI goes away.
- */
+/** Connects a kernel's graphical programs with the page that shows them. They go on without it. */
 class DisplaySession(private val kernelId: String) {
-    /** The page. It hears of everything on the main thread. */
+    /** The page. Called on the main thread. */
     interface Viewer {
         fun onConnected()
         fun onRecord(record: ByteArray)

@@ -13,18 +13,13 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,9 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
@@ -47,7 +40,10 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.blazskufca.railyard.R
 import dev.blazskufca.railyard.service.DisplaySession
-import dev.blazskufca.railyard.ui.theme.TerminalColors
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
+
+private val PAGE_RETRY = 1.seconds
 
 /**
  * The windows of a kernel's graphical programs. They are drawn by a page in the app's assets, with
@@ -62,18 +58,20 @@ fun DisplayScreen(
     isVisible: Boolean,
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     // A WebView takes a while to make and much memory, so not before someone looks.
     var wasVisible by remember(isRunning) { mutableStateOf(false) }
     if (isVisible) wasVisible = true
 
     if (!isRunning || !wasVisible) {
-        Notice("Start the kernel to run graphical programs.", modifier)
+        CenteredMessage("No display yet", "Start the kernel to run graphical programs.")
         return
     }
     if (!DisplayView.isSupported) {
-        Notice("Update “Android System WebView” in the Play Store to see graphical programs.", modifier)
+        CenteredMessage(
+            title = "WebView is too old",
+            text = "Update “Android System WebView” in the Play Store to see graphical programs.",
+        )
         return
     }
 
@@ -85,13 +83,21 @@ fun DisplayScreen(
         if (isVisible) view?.requestFocus() else view?.leave()
     }
 
-    Box(modifier.fillMaxSize().background(TerminalColors.Background)) {
+    Box(Modifier.fillMaxSize()) {
         // Android may end the process that draws the page, to have its memory. A new view gets the
-        // windows again, as the programs are not in there.
-        var generation by remember { mutableIntStateOf(0) }
-        key(generation) {
+        // windows again, as the programs are not in there. It comes once someone looks, and not at
+        // once, as Android would only end one after the other while there is no memory.
+        var isGone by remember { mutableStateOf(false) }
+        if (isGone) {
+            LaunchedEffect(isVisible) {
+                if (isVisible) {
+                    delay(PAGE_RETRY)
+                    isGone = false
+                }
+            }
+        } else {
             AndroidView(
-                factory = { context -> DisplayView(context, session, onGone = { generation++ }).also { view = it } },
+                factory = { context -> DisplayView(context, session, onGone = { isGone = true }).also { view = it } },
                 onRelease = {
                     if (view === it) view = null
                     it.release()
@@ -101,50 +107,36 @@ fun DisplayScreen(
                     .padding(bottom = with(LocalDensity.current) { (keyBarHeight + settledKeyboard).toDp() }),
             )
         }
-        KeyBarColumn(
-            Modifier
+        KeyBar(
+            keysPerRow = 9,
+            modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .onSizeChanged { keyBarHeight = it.height }
                 .offset { IntOffset(0, -keyboard.value.height) },
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextKey("Esc") { view?.press("Escape") }
-                TextKey("Tab") { view?.press("Tab") }
-                val isCtrlOn = view?.isCtrlOn == true
-                TextKey("Ctrl", isOn = isCtrlOn) { view?.isCtrlOn = !isCtrlOn }
-                TextKey("←") { view?.press("ArrowLeft") }
-                TextKey("↓") { view?.press("ArrowDown") }
-                TextKey("↑") { view?.press("ArrowUp") }
-                TextKey("→") { view?.press("ArrowRight") }
-                val isKeyboardShown = settledKeyboard > 0
-                IconKey(
-                    icon = R.drawable.ic_keyboard,
-                    description = if (isKeyboardShown) "Hide keyboard" else "Show keyboard",
-                    isOn = isKeyboardShown,
-                ) {
-                    if (isKeyboardShown) view?.hideKeyboard() else view?.showKeyboard()
-                }
-                IconKey(
-                    icon = if (isFullscreen) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
-                    description = if (isFullscreen) "Leave fullscreen" else "Fullscreen",
-                    isOn = isFullscreen,
-                    onClick = onToggleFullscreen,
-                )
+            TextKey("Esc") { view?.press("Escape") }
+            TextKey("Tab") { view?.press("Tab") }
+            val isCtrlOn = view?.isCtrlOn == true
+            TextKey("Ctrl", isOn = isCtrlOn) { view?.isCtrlOn = !isCtrlOn }
+            TextKey("←") { view?.press("ArrowLeft") }
+            TextKey("↓") { view?.press("ArrowDown") }
+            TextKey("↑") { view?.press("ArrowUp") }
+            TextKey("→") { view?.press("ArrowRight") }
+            val isKeyboardShown = settledKeyboard > 0
+            IconKey(
+                icon = R.drawable.ic_keyboard,
+                description = if (isKeyboardShown) "Hide keyboard" else "Show keyboard",
+                isOn = isKeyboardShown,
+            ) {
+                if (isKeyboardShown) view?.hideKeyboard() else view?.showKeyboard()
             }
+            IconKey(
+                icon = if (isFullscreen) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
+                description = if (isFullscreen) "Leave fullscreen" else "Fullscreen",
+                isOn = isFullscreen,
+                onClick = onToggleFullscreen,
+            )
         }
-    }
-}
-
-@Composable
-private fun Notice(text: String, modifier: Modifier) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .fillMaxSize()
-            .background(TerminalColors.Background)
-            .padding(32.dp),
-    ) {
-        Text(text, color = TerminalColors.Foreground, textAlign = TextAlign.Center)
     }
 }
 

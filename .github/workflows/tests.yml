@@ -1,0 +1,125 @@
+name: Tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go engine
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Formatting and modules
+        run: |
+          test -z "$(gofmt -l . | tee /dev/stderr)"
+          go mod tidy -diff
+      - run: go vet ./...
+      - name: Shell scripts
+        run: shellcheck --severity=warning internal/guest/scripts/* ../*.sh ../.github/*.sh
+      - name: Tests, which boot BusyBox
+        run: go test ./...
+
+  # Apart from the others, as it needs Debian's mirrors.
+  debian:
+    name: Debian guest
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Tests, which boot Debian and install packages
+        working-directory: go
+        env:
+          RAILYARD_DEBIAN: 1
+        run: go test -v -timeout 15m -run Debian ./internal/vm
+
+  android:
+    name: App on Android API ${{ matrix.api }} (${{ matrix.image }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The version that the app targets, in an image without most of Google's apps, which left
+        # so little memory that Android ended the app. By hand also the oldest version, which allows
+        # native code fewer system calls, and 16 KB pages, which no image for tests has.
+        include: >-
+          ${{ fromJSON(github.event_name == 'push'
+          && '[{"api": 36, "image": "google_atd", "ram": "3072M"}]'
+          || '[{"api": 36, "image": "google_atd", "ram": "3072M"},
+          {"api": 36, "image": "google_apis_ps16k", "ram": "4096M"},
+          {"api": 29, "image": "google_apis", "ram": "3072M"}]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Build the native libraries
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370" ./build-go.sh # the runner's default is older
+      - name: Unit tests and lint
+        run: ./gradlew testDebugUnitTest lintDebug
+      - name: Build the app
+        run: |
+          ./gradlew assembleRelease assembleE2e assembleE2eAndroidTest
+          ./gradlew --stop # the emulator needs the memory
+      - name: Make room for the emulator
+        run: |
+          sudo rm -rf "$ANDROID_HOME"/ndk/2* /usr/share/dotnet /opt/hostedtoolcache/CodeQL # not used here
+          df -h /
+          free -m
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Tests on an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.image }}
+          arch: x86_64
+          profile: pixel_6
+          ram-size: ${{ matrix.ram }}
+          disk-size: 6G
+          emulator-boot-timeout: 300
+          script: .github/emulator-tests.sh app/build/outputs/apk
+      - name: Keep the reports of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-api-${{ matrix.api }}-${{ matrix.image }}
+          path: |
+            emulator-report/
+            app/build/reports/
+          retention-days: 7

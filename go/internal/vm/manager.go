@@ -12,7 +12,6 @@ import (
 	"github.com/adrianliechti/roomette/virtiofs"
 )
 
-// Info is a kernel as it is now.
 type Info struct {
 	Spec      `json:"spec"`
 	State     State   `json:"state"`
@@ -21,11 +20,10 @@ type Info struct {
 	DiskBytes int64   `json:"disk_bytes"` // the space that its disk takes
 }
 
-// ShareOpener opens a shared folder (e.g. an Android SAF content:// tree URI)
-// as a virtiofs.FS. The returned closer, if non-nil, is closed when the guest stops.
+// ShareOpener opens the folder of a content:// URI. The closer may be nil, and is
+// closed when the guest stops.
 type ShareOpener func(host string) (virtiofs.FS, io.Closer, error)
 
-// Manager has all the kernels of a data directory.
 type Manager struct {
 	store       *store
 	images      *images
@@ -33,6 +31,7 @@ type Manager struct {
 	onChange    func()
 	shareOpener ShareOpener
 	onShow      func(id string)
+	onRequest   func(id string, isLink bool, text string)
 	// stopTimeout is how long a guest has to shut down before its power goes.
 	stopTimeout time.Duration
 	free        func() int64 // bytes of storage
@@ -42,14 +41,12 @@ type Manager struct {
 	closed bool
 }
 
-// SetShareOpener sets a custom opener for shared folders (used on Android for SAF tree URIs).
 func (m *Manager) SetShareOpener(opener ShareOpener) {
 	m.mu.Lock()
 	m.shareOpener = opener
 	m.mu.Unlock()
 }
 
-// Errors that a caller may want to tell apart.
 var (
 	ErrNotFound   = errors.New("no such kernel")
 	ErrActive     = errors.New("stop the kernel first")
@@ -59,8 +56,8 @@ var (
 	ErrBroken     = errors.New("the kernel's settings are damaged, so it can only be deleted")
 )
 
-// Open reads the kernels in dir. onChange, if not nil, is called from any
-// goroutine after something about a kernel changed; it must not block.
+// Open reads the kernels in dir. onChange, which may be nil, is called from any
+// goroutine and must not block.
 func Open(dir string, onChange func()) (*Manager, error) {
 	s, err := openStore(dir)
 	if err != nil {
@@ -131,20 +128,26 @@ func (vm *machine) info() Info {
 	return Info{Spec: vm.spec, State: vm.state, Reason: vm.reason, Memory: vm.memory}
 }
 
-// List is every kernel, oldest first.
+// List has the oldest first.
 func (m *Manager) List() []Info {
 	m.mu.Lock()
 	vms := slices.Clone(m.vms)
 	m.mu.Unlock()
-	out := make([]Info, len(vms))
-	for i, vm := range vms {
-		out[i] = vm.info()
-		out[i].DiskBytes = diskUsage(m.store.disk(out[i].ID))
+	out := make([]Info, 0, len(vms))
+	for _, vm := range vms {
+		vm.mu.Lock()
+		unmade := vm.unmade
+		vm.mu.Unlock()
+		if unmade {
+			continue
+		}
+		info := vm.info()
+		info.DiskBytes = diskUsage(m.store.disk(info.ID))
+		out = append(out, info)
 	}
 	return out
 }
 
-// Get is one kernel.
 func (m *Manager) Get(id string) (Info, error) {
 	vm, err := m.find(id)
 	if err != nil {
@@ -155,7 +158,7 @@ func (m *Manager) Get(id string) (Info, error) {
 	return info, nil
 }
 
-// Console is the kernel's console, or nil if there is no such kernel.
+// Console is nil if there is no such kernel.
 func (m *Manager) Console(id string) *Console {
 	vm, err := m.find(id)
 	if err != nil {
@@ -174,7 +177,7 @@ func (m *Manager) add(spec Spec, fill func(disk string) error) (Info, error) {
 		return Info{}, err
 	}
 	vm := newMachine(spec)
-	vm.busy = true
+	vm.busy, vm.unmade = true, true
 	m.mu.Lock()
 	err := m.nameFree(spec)
 	if err == nil && m.closed {
@@ -191,7 +194,9 @@ func (m *Manager) add(spec Spec, fill func(disk string) error) (Info, error) {
 		m.drop(vm)
 		return Info{}, err
 	}
-	vm.setBusy(false)
+	vm.mu.Lock()
+	vm.busy, vm.unmade = false, false
+	vm.mu.Unlock()
 	m.changed()
 	return m.Get(spec.ID)
 }
@@ -236,7 +241,7 @@ func (vm *machine) claim() (Spec, error) {
 	return vm.spec, nil
 }
 
-// Create makes a kernel. The spec's ID, Image and Created are set here.
+// Create sets the spec's ID, Image and Created.
 func (m *Manager) Create(spec Spec) (Info, error) {
 	if spec.Image = ""; spec.Guest == Debian {
 		spec.Image = imageSum
@@ -244,8 +249,7 @@ func (m *Manager) Create(spec Spec) (Info, error) {
 	return m.add(spec, func(disk string) error { return newDisk(disk, spec.DiskGiB) })
 }
 
-// Clone copies a stopped kernel with its disk. The copy publishes no ports,
-// which the two could not both have.
+// Clone leaves out the published ports, which the two could not both have.
 func (m *Manager) Clone(id, name string) (Info, error) {
 	vm, err := m.findReadable(id)
 	if err != nil {
@@ -272,7 +276,6 @@ func (m *Manager) freeName(name string) string {
 	return name
 }
 
-// CloneName suggests a free name for a copy.
 func (m *Manager) CloneName(name string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -285,8 +288,7 @@ func (m *Manager) CloneName(name string) string {
 	}
 }
 
-// Update changes a stopped kernel's settings. Its guest stays what it is, and
-// its disk does not shrink.
+// Update leaves the kernel's guest as it is, and refuses to shrink its disk.
 func (m *Manager) Update(spec Spec) error {
 	vm, err := m.findReadable(spec.ID)
 	if err != nil {
@@ -333,8 +335,7 @@ func (m *Manager) Update(spec Spec) error {
 	return err
 }
 
-// Start boots a kernel and returns at once. What goes wrong later is in the
-// kernel's Info.
+// Start returns at once. What goes wrong later is in the kernel's Info.
 func (m *Manager) Start(id string) error {
 	vm, err := m.findReadable(id)
 	if err != nil {
@@ -378,8 +379,7 @@ func (m *Manager) Start(id string) error {
 	return nil
 }
 
-// Stop asks the guest to shut down and returns at once. A guest that has not
-// after stopTimeout loses its power.
+// Stop returns at once. A guest that is not down after stopTimeout loses its power.
 func (m *Manager) Stop(id string) error {
 	vm, err := m.find(id)
 	if err != nil {
@@ -420,8 +420,7 @@ func (m *Manager) stop(vm *machine) *run {
 	return r
 }
 
-// Kill takes the guest's power away. What it had not written to its disk is
-// lost.
+// Kill loses what the guest had not written to its disk.
 func (m *Manager) Kill(id string) error {
 	vm, err := m.find(id)
 	if err != nil {
@@ -442,28 +441,8 @@ func (m *Manager) Kill(id string) error {
 	return nil
 }
 
-// Wait returns once the kernel is not running.
-func (m *Manager) Wait(ctx context.Context, id string) error {
-	vm, err := m.find(id)
-	if err != nil {
-		return err
-	}
-	vm.mu.Lock()
-	r := vm.run
-	vm.mu.Unlock()
-	if r == nil {
-		return nil
-	}
-	select {
-	case <-r.done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
-// Delete stops the kernel, cleanly so that shared folders get what it had to
-// write, and removes it with its disk.
+// Delete stops the kernel first, cleanly so that shared folders get what it had
+// to write.
 func (m *Manager) Delete(id string) error {
 	vm, err := m.find(id)
 	if err != nil {
@@ -483,7 +462,7 @@ func (m *Manager) Delete(id string) error {
 	return nil
 }
 
-// Resize gives the kernel's console another size, now and when it next boots.
+// Resize is for the running guest and for later boots.
 func (m *Manager) Resize(id string, cols, rows int) {
 	vm, err := m.find(id)
 	if err != nil || cols < 1 || rows < 1 {

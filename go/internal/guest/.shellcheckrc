@@ -1,0 +1,9 @@
+# What shellcheck has against the scripts and that is meant to be so. It is not in
+# them, as the user of the app reads them.
+shell=sh
+# [ -O FILE ] is in both shells that run them, BusyBox's and Debian's dash.
+disable=SC3067
+# A directory without which nothing would work anyway: made just before, or /root.
+disable=SC2164
+# Only the last directory needs the mode, and "apt-get" is no subtraction.
+disable=SC2174,SC2100

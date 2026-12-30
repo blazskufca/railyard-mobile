@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -41,9 +42,12 @@ func create(t *testing.T, m *Manager, name string, change func(*Spec)) Info {
 	return info
 }
 
+// patience is long, as the tests share few CPUs on GitHub.
+const patience = time.Minute
+
 func waitState(t *testing.T, m *Manager, id string, want State) Info {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(patience)
 	for {
 		info, err := m.Get(id)
 		if err != nil {
@@ -82,19 +86,20 @@ func stop(t *testing.T, m *Manager, id string) Info {
 	return waitState(t, m, id, Stopped)
 }
 
-// sh types a command at the console and returns what it printed and its exit
-// status.
+// sh types a command at the console and returns its output and exit status.
 func sh(t *testing.T, m *Manager, id, command string) (string, int) {
 	t.Helper()
-	return shFor(t, m, id, 15*time.Second, command)
+	return shFor(t, m, id, patience, command)
 }
 
 func shFor(t *testing.T, m *Manager, id string, limit time.Duration, command string) (string, int) {
 	t.Helper()
 	c := m.Console(id)
 	from := c.End()
-	// The quotes keep the typed line, which is echoed, from matching.
-	if err := c.Type("echo BE''GIN; " + command + "; echo EN''D $?\r"); err != nil {
+	// The quotes keep the echoed input from matching. Use a different end
+	// marker for each command so output like "END OF FILE" is ordinary text.
+	end := fmt.Sprintf("END-%d ", from)
+	if err := c.Type("echo BE''GIN; " + command + "; echo " + end + "$?\r"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -110,11 +115,19 @@ func shFor(t *testing.T, m *Manager, id string, limit time.Duration, command str
 		if !ok {
 			continue
 		}
-		if i := strings.LastIndex(rest, "END "); i >= 0 && strings.Contains(rest[i:], "\n") {
-			var status int
-			fmt.Sscan(rest[i+4:], &status)
-			return strings.TrimSpace(strings.ReplaceAll(rest[:i], "\r", "")), status
+		i := strings.LastIndex(rest, end)
+		if i < 0 {
+			continue
 		}
+		line, _, complete := strings.Cut(rest[i+len(end):], "\r\n")
+		if !complete {
+			continue
+		}
+		status, err := strconv.Atoi(line)
+		if err != nil {
+			t.Fatalf("invalid exit status for %q: %q", command, line)
+		}
+		return strings.TrimSpace(strings.ReplaceAll(rest[:i], "\r", "")), status
 	}
 }
 
@@ -282,6 +295,39 @@ func TestDiskAndClone(t *testing.T) {
 	}
 }
 
+func TestOwnScripts(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	m := open(t, dir)
+	id := create(t, m, "own", func(s *Spec) {
+		s.Scripts = map[string]string{"request": "#!/bin/sh\necho own $1", "of-an-older-app": "exit 1"}
+	}).ID
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	m = open(t, dir)
+	clone, err := m.Clone(id, "copy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start(t, m, clone.ID)
+	for _, command := range []string{"notify", "xdg-open"} {
+		if got := must(t, m, clone.ID, command+" hello"); got != "own hello" {
+			t.Errorf("the kernel's own %s says %q", command, got)
+		}
+	}
+	stop(t, m, clone.ID)
+
+	clone.Scripts = nil
+	if err := m.Update(clone.Spec); err != nil {
+		t.Fatal(err)
+	}
+	start(t, m, clone.ID)
+	if got := must(t, m, clone.ID, "notify hello"); got != "" {
+		t.Errorf("the app's script says %q", got)
+	}
+}
+
 func freePort(t *testing.T) uint16 {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -295,9 +341,9 @@ func freePort(t *testing.T) uint16 {
 func TestNetwork(t *testing.T) {
 	t.Parallel()
 	m := open(t, t.TempDir())
-	port := freePort(t)
+	port, lanPort := freePort(t), freePort(t)
 	server := create(t, m, "server", func(s *Spec) {
-		s.Network, s.Ports = NetworkInternet, []Port{{"tcp", port, 8000}}
+		s.Network, s.Ports = NetworkInternet, []Port{{"tcp", port, 8000, false}, {"tcp", lanPort, 8000, true}}
 	}).ID
 	peer := create(t, m, "peer", func(s *Spec) { s.Network = NetworkInternet }).ID
 	start(t, m, server)
@@ -325,9 +371,20 @@ func TestNetwork(t *testing.T) {
 		t.Errorf("the published port sent %q", got)
 	}
 
+	// Another address of this computer, as other devices would use.
+	for port, reached := range map[uint16]bool{port: false, lanPort: true} {
+		conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.2:%d", port))
+		if (err == nil) != reached {
+			t.Errorf("port %d from the network: %v", port, err)
+		}
+		if err == nil {
+			conn.Close()
+		}
+	}
+
 	// A second kernel with the port fails with a reason, and only it.
 	other := create(t, m, "other", func(s *Spec) {
-		s.Network, s.Ports = NetworkInternet, []Port{{"tcp", port, 80}}
+		s.Network, s.Ports = NetworkInternet, []Port{{"tcp", port, 80, false}}
 	}).ID
 	if err := m.Start(other); err != nil {
 		t.Fatal(err)
@@ -337,7 +394,6 @@ func TestNetwork(t *testing.T) {
 	}
 	must(t, m, server, "true")
 
-	// The port is free again after the kernel stopped.
 	stop(t, m, server)
 	if ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err != nil {
 		t.Errorf("the port is still taken: %v", err)
@@ -346,7 +402,6 @@ func TestNetwork(t *testing.T) {
 	}
 }
 
-// Only the mode that says so reaches what listens on this computer.
 func TestNetworkModes(t *testing.T) {
 	t.Parallel()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -377,6 +432,73 @@ func TestNetworkModes(t *testing.T) {
 		if got := strings.Contains(links, "eth0"); got != (mode != NetworkOff) {
 			t.Errorf("mode %s has the devices %q", mode, links)
 		}
+	}
+}
+
+func TestLocalhost(t *testing.T) {
+	t.Parallel()
+	here, there := freePort(t), freePort(t)
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", here))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	m := open(t, t.TempDir())
+	for name, shared := range map[string]bool{"alone": false, "shared": true} {
+		id := create(t, m, name, func(s *Spec) { s.Network, s.Localhost = NetworkHost, shared }).ID
+		start(t, m, id)
+		if _, status := sh(t, m, id, fmt.Sprintf("nc -w 3 127.0.0.1 %d < /dev/null", here)); (status == 0) != shared {
+			t.Errorf("%s: nc to this computer's port exited with %d", name, status)
+		}
+		must(t, m, id, fmt.Sprintf("{ nc -l -s 127.0.0.1 -p %d > /dev/null 2>&1 & }", there))
+		reached, limit := false, 3*time.Second
+		if shared {
+			limit = patience
+		}
+		for end := time.Now().Add(limit); !reached && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", there))
+			if reached = err == nil; reached {
+				conn.Close()
+			}
+		}
+		if reached != shared {
+			t.Errorf("%s: the guest's port is reached: %v", name, reached)
+		}
+		stop(t, m, id)
+	}
+}
+
+func TestRequests(t *testing.T) {
+	t.Parallel()
+	m := open(t, t.TempDir())
+	requests := make(chan string, 8)
+	m.SetRequestHandler(func(id string, isLink bool, text string) { requests <- fmt.Sprint(id, isLink, text) })
+	id := create(t, m, "asks", nil).ID
+	start(t, m, id)
+
+	raw := "/usr/bin/kwbox vsock open 1=1028 -- echo "
+	if _, status := sh(t, m, id, "xdg-open /etc/passwd"); status != 2 {
+		t.Errorf("xdg-open of a file exits with %d", status)
+	}
+	for _, bad := range []string{"xdg-open", "notify", "xdg-open file:///etc/passwd", "xdg-open 'intent://x#Intent;end'", "xdg-open 'https://a b'", "other text"} {
+		must(t, m, id, "until "+raw+bad+" 2> /dev/null; do sleep 0.1; done")
+	}
+	for command, want := range map[string]string{
+		"xdg-open 'https://example.com/?a=b&c=$d'": "truehttps://example.com/?a=b&c=$d",
+		`notify "two  words" 'and
+a "line" ✓'`: "falsetwo  words and\na \"line\" ✓",
+	} {
+		must(t, m, id, "until "+command+" 2> /dev/null; do sleep 0.1; done")
+		if out, status := sh(t, m, id, "notify again"); status != 1 || !strings.Contains(out, "too soon") {
+			t.Errorf("right after %q, notify exits with %d: %s", command, status, out)
+		}
+		if got := <-requests; got != id+want {
+			t.Errorf("%q asked for %q", command, got)
+		}
+	}
+	stop(t, m, id)
+	if len(requests) > 0 {
+		t.Errorf("also asked for %q", <-requests)
 	}
 }
 
@@ -485,19 +607,28 @@ func TestConsoleSize(t *testing.T) {
 	id := create(t, m, "size", nil).ID
 	m.Resize(id, 100, 30)
 	start(t, m, id)
-	for _, size := range [][2]int{{100, 30}, {132, 43}} {
-		m.Resize(id, size[0], size[1])
-		want := fmt.Sprintf("%d %d", size[1], size[0])
-		var got string
-		for range 50 {
-			if got = must(t, m, id, "stty size"); got == want {
-				break
-			}
-			time.Sleep(20 * time.Millisecond)
+	waitSize(t, m, id, "30 100")
+	m.Resize(id, 132, 43)
+	waitSize(t, m, id, "43 132")
+}
+
+// waitSize waits for "ROWS COLUMNS", which the app sends once the kernel runs.
+func waitSize(t *testing.T, m *Manager, id, want string) {
+	t.Helper()
+	var got string
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if got = must(t, m, id, "stty size"); got == want {
+			return
 		}
-		if got != want {
-			t.Errorf("the guest's console is %q, not %q", got, want)
-		}
+	}
+	t.Errorf("the guest's console is %q, not %q", got, want)
+}
+
+func TestParseMeminfo(t *testing.T) {
+	const sample = "MemTotal:  131072 kB\nMemFree:  4096 kB\nMemAvailable:  8192 kB\nCached:  2048 kB\n"
+	got, err := parseMeminfo(strings.NewReader(sample))
+	if err != nil || got != (Memory{Total: 128 << 20, Available: 8 << 20}) {
+		t.Errorf("memory: %+v, %v", got, err)
 	}
 }
 
@@ -506,16 +637,15 @@ func TestStats(t *testing.T) {
 	m := open(t, t.TempDir())
 	id := create(t, m, "stats", nil).ID
 	start(t, m, id)
-	for range 100 {
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		if info, _ := m.Get(id); info.Memory != nil {
-			if s := info.Memory; s.Total < 64<<20 || s.Total > 128<<20 || s.Available == 0 || s.Used() == 0 || s.Cached == 0 {
+			if s := info.Memory; s.Total < 64<<20 || s.Total > 128<<20 || s.Available == 0 || s.Available >= s.Total {
 				t.Errorf("of 128 MiB: %+v", *s)
 			}
 			return
 		}
-		time.Sleep(50 * time.Millisecond)
 	}
-	t.Error("no statistics after five seconds")
+	t.Error("no statistics")
 }
 
 func TestClose(t *testing.T) {

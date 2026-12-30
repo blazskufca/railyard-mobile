@@ -19,7 +19,6 @@ import (
 	"railyard-mobile/internal/guest"
 )
 
-// State is where a kernel is in its life.
 type State string
 
 const (
@@ -52,6 +51,8 @@ type machine struct {
 	relay   *relay // whose display to show
 	// busy keeps a kernel from starting while its files are copied or removed.
 	busy bool
+	// unmade is until it has its files. It only takes the name, and List leaves it out.
+	unmade bool
 }
 
 // run is one start of a machine, with the restarts that the guest asks for.
@@ -186,9 +187,9 @@ func (m *Manager) boot(ctx context.Context, vm *machine, r *run, spec Spec) (err
 		mounts = append(mounts, guest.Mount{Tag: tag, Dir: share.Guest, Writable: share.Writable})
 	}
 	if spec.Guest == Debian {
-		config.InitFiles = guest.Debian(spec.Name, spec.User, mounts)
+		config.InitFiles = guest.Debian(spec.Name, spec.User, mounts, spec.Scripts)
 	} else {
-		config.InitFiles = guest.BusyBox(spec.Name, mounts)
+		config.InitFiles = guest.BusyBox(spec.Name, mounts, spec.Scripts)
 	}
 
 	if spec.Network != NetworkOff {
@@ -198,11 +199,15 @@ func (m *Manager) boot(ctx context.Context, vm *machine, r *run, spec Spec) (err
 		}
 		closing(leave)
 		for _, p := range spec.Ports {
-			if err := network.Publish(p.Proto, fmt.Sprintf("127.0.0.1:%d", p.Host), p.Guest); err != nil {
+			address := "127.0.0.1"
+			if p.LAN {
+				address = "0.0.0.0"
+			}
+			if err := network.Publish(p.Proto, fmt.Sprintf("%s:%d", address, p.Host), p.Guest); err != nil {
 				return fmt.Errorf("port %d on this computer is not available: %w", p.Host, err)
 			}
 		}
-		config.Network = network
+		config.Network, config.Loopback = network, spec.Localhost
 		// A company's proxy may sign TLS with an authority of its own.
 		config.Certificates, _ = roomette.HostCertificates()
 	}
@@ -220,6 +225,7 @@ func (m *Manager) boot(ctx context.Context, vm *machine, r *run, spec Spec) (err
 	if err != nil {
 		return err
 	}
+	helpers.Go(func() { m.awaitRequests(ctx, vm, sockets) })
 	vm.setSockets(sockets)
 	helpers.Go(func() { m.awaitShow(vm, show) })
 	closing(func() { vm.setSockets(nil) })
@@ -247,8 +253,7 @@ func (m *Manager) openShare(host string) (virtiofs.FS, io.Closer, error) {
 	return dir, dir, nil
 }
 
-// attend waits for the guest to be up, then sets its console's size, reads
-// its memory statistics, and tells it when to shut down.
+// attend is the host's side of the guest's agent script.
 func (m *Manager) attend(ctx context.Context, vm *machine, r *run, ready *vsock.Listener, sockets *vsock.Device) {
 	unblock := context.AfterFunc(ctx, func() { ready.Close() })
 	defer unblock()
@@ -265,6 +270,9 @@ func (m *Manager) attend(ctx context.Context, vm *machine, r *run, ready *vsock.
 	vm.mu.Unlock()
 	m.changed()
 
+	if r.stopping() {
+		return // as below, before anything else has to wait for the guest
+	}
 	m.sendSize(ctx, vm, sockets)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -282,16 +290,11 @@ func (m *Manager) attend(ctx context.Context, vm *machine, r *run, ready *vsock.
 	}
 }
 
-// Memory is how a guest's kernel uses its memory, in bytes.
+// Memory is in bytes.
 type Memory struct {
 	Total     uint64 `json:"total"`
-	Free      uint64 `json:"free"`
 	Available uint64 `json:"available"`
-	Cached    uint64 `json:"cached"`
 }
-
-// Used is what cannot be had without stopping a program.
-func (m Memory) Used() uint64 { return m.Total - min(m.Total, m.Available) }
 
 // readMemory asks the guest's agent. roomette.Monitor is meant for this, but
 // in v0.2.8 it never answers: it misses the buffer that Linux gives the
@@ -320,7 +323,7 @@ func parseMeminfo(r io.Reader) (Memory, error) {
 	lines := bufio.NewScanner(r)
 	for lines.Scan() {
 		name, value, _ := strings.Cut(lines.Text(), ":")
-		field := map[string]*uint64{"MemTotal": &m.Total, "MemFree": &m.Free, "MemAvailable": &m.Available, "Cached": &m.Cached}[name]
+		field := map[string]*uint64{"MemTotal": &m.Total, "MemAvailable": &m.Available}[name]
 		if field == nil {
 			continue
 		}

@@ -21,8 +21,7 @@ type lan struct {
 	users int
 }
 
-// join puts a kernel on the mode's network under its name. leave takes it
-// off, with its published ports.
+// join puts a kernel on the mode's network. leave also ends its published ports.
 func (l *lans) join(mode NetworkMode, name string) (n *roomette.Network, leave func(), err error) {
 	policy := roomette.NetworkPublicOnly
 	if mode == NetworkHost {

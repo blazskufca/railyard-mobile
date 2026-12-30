@@ -8,3 +8,11 @@ local.properties
 *.aab
 *.iml
 .idea/
+emulator-report/
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+keystore.properties
+.serena/

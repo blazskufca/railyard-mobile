@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"time"
 	"unsafe"
 
 	"railyard-mobile/internal/vm"
@@ -25,6 +26,11 @@ const (
 
 // maxRecord is far more than the pixels of any phone's screen.
 const maxRecord = 64 << 20
+
+// sendTimeout is how long the guest may take no record before its stream ends,
+// and its relay dials again. All else that the app asks of the display waits for
+// send, even to close it.
+const sendTimeout = 5 * time.Second
 
 // display passes the records of wland's protocol between a guest and the app.
 type display struct {
@@ -51,12 +57,17 @@ func railyard_open_display(cid *C.char) {
 	displays[id] = d
 	mu.Unlock()
 	go func() {
-		defer close(d.done)
 		if old != nil {
 			old.stop()
 			<-old.done
 		}
 		d.run(ctx, m, id)
+		close(d.done)
+		mu.Lock()
+		if displays[id] == d {
+			delete(displays, id)
+		}
+		mu.Unlock()
 	}()
 }
 
@@ -65,7 +76,7 @@ func railyard_close_display(cid *C.char) {
 	id := C.GoString(cid)
 	mu.Lock()
 	defer mu.Unlock()
-	// It stays in the map, for the next one to wait for its end.
+	// It stays in the map until its end, for which the next one waits.
 	if d := displays[id]; d != nil {
 		d.stop()
 	}
@@ -113,7 +124,10 @@ func (d *display) send(record []byte) {
 	defer d.mu.Unlock()
 	if d.conn != nil && len(record) > 0 {
 		b := binary.LittleEndian.AppendUint32(make([]byte, 0, 4+len(record)), uint32(len(record)))
-		d.conn.Write(append(b, record...))
+		d.conn.SetWriteDeadline(time.Now().Add(sendTimeout))
+		if _, err := d.conn.Write(append(b, record...)); err != nil {
+			d.conn.Close() // a part of a record may have gone, and nothing can follow that
+		}
 	}
 }
 

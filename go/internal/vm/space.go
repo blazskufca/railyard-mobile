@@ -25,7 +25,6 @@ const (
 	spaceInterval = 250 * time.Millisecond
 )
 
-// ErrNoSpace says that this device's storage is almost full.
 var ErrNoSpace = fmt.Errorf("this device's storage is almost full: free some, until there are %d MiB", startSpace>>20)
 
 // freeSpace is how many bytes this process may still write to dir's file system.
@@ -44,7 +43,6 @@ func (m *Manager) needSpace() error {
 	return nil
 }
 
-// watchSpace shuts the guest down when the storage is almost full.
 func (m *Manager) watchSpace(ctx context.Context, vm *machine, r *run) {
 	tick := time.NewTicker(spaceInterval)
 	defer tick.Stop()

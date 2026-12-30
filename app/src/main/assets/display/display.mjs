@@ -1,6 +1,5 @@
-// The page of the Display tab (ui/DisplayScreen.kt). wland does the work: it is the compositor's
-// viewer, and its other half runs in the guest. This connects the two through the app, which has put
-// the channel `railyard` here, and adds what a phone needs.
+// The page of the Display tab (ui/DisplayScreen.kt). wland's viewer does the work. This connects it
+// to its other half in the guest, through the app's channel `railyard`, and adds what a phone needs.
 import { createWland } from './wland/client.mjs';
 import { EVDEV } from './wland/keymap.mjs';
 
@@ -11,9 +10,8 @@ const desktop = document.getElementById('desktop');
 const windowBar = document.getElementById('windows');
 const hint = document.getElementById('hint');
 
-// --- wland's link to the guest: every message is one record ---
-
 let engine; // wland's callbacks
+// Every message is one record of wland's protocol.
 const link = {
   start(callbacks) {
     engine = callbacks;
@@ -54,8 +52,6 @@ const wland = await createWland({
   onWindowsChange: updateWindows,
 });
 
-// --- Windows ---
-
 const known = new Set();
 
 function updateWindows() {
@@ -90,8 +86,6 @@ function button(className, text, onClick) {
   element.addEventListener('click', onClick);
   return element;
 }
-
-// --- Keys ---
 
 // wland takes keys and text from this hidden element, which has the page's focus.
 const typingTarget = desktop.querySelector('[contenteditable]');

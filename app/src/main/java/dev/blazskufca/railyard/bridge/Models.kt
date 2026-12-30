@@ -13,9 +13,9 @@ enum class GuestType(val label: String) {
 }
 
 @Serializable
-enum class NetworkMode(val label: String) {
-    @SerialName("host") Host("Internet & local network"),
-    @SerialName("off") Off("Off"),
+enum class NetworkMode {
+    @SerialName("host") Host,
+    @SerialName("off") Off,
 }
 
 @Serializable
@@ -34,10 +34,10 @@ enum class KernelState(val label: String) {
     val isActive: Boolean get() = this == Booting || this == Running || this == Stopping
 }
 
-/** A guest port that is published on this device's 127.0.0.1. */
+/** A guest port that is published on this device's 127.0.0.1, or with [lan] for other devices too. */
 @Immutable
 @Serializable
-data class PortSpec(val proto: String, val host: Int, val guest: Int)
+data class PortSpec(val proto: String, val host: Int, val guest: Int, val lan: Boolean = false)
 
 /** A folder of this device, as the URI of a document tree, that the guest mounts. */
 @Immutable
@@ -49,7 +49,6 @@ data class ShareSpec(
     val writable: Boolean = false,
 )
 
-/** What the user chose for a kernel. */
 @Immutable
 @Serializable
 data class KernelSpec(
@@ -60,14 +59,21 @@ data class KernelSpec(
     val cpus: Int,
     @SerialName("disk_gib") val diskGiB: Int,
     val network: NetworkMode = NetworkMode.Host,
+    /** Whether the guest and this device reach each other's ports as localhost. */
+    val localhost: Boolean = false,
     val ports: List<PortSpec> = emptyList(),
     val shares: List<ShareSpec> = emptyList(),
     /** Whose password Debian's console asks for, or empty for root without one. */
     val user: String = "",
-    val created: String,
+    /** The kernel's own versions of the app's scripts, by name. */
+    val scripts: Map<String, String> = emptyMap(),
 )
 
-/** How a guest uses its memory, in bytes. */
+/** The app's own text is left out, so that the script goes on getting updates. */
+fun KernelSpec.withScript(script: Script, text: String): KernelSpec =
+    copy(scripts = if (text == script.text) scripts - script.name else scripts + (script.name to text))
+
+/** In bytes. */
 @Immutable
 @Serializable
 data class MemoryInfo(val total: Long, val available: Long) {
@@ -75,7 +81,6 @@ data class MemoryInfo(val total: Long, val available: Long) {
     val usedFraction: Float get() = if (total > 0) used.toFloat() / total else 0f
 }
 
-/** A kernel as it is now. */
 @Immutable
 @Serializable
 data class KernelInfo(
@@ -91,14 +96,26 @@ data class KernelInfo(
     val name: String get() = spec.name
 }
 
+/** One of the scripts that the app puts into a kernel at every start. */
+@Immutable
+@Serializable
+data class Script(
+    val name: String,
+    /** Whether only Debian has it. */
+    val debian: Boolean,
+    /** What it does, and what stops working if it is broken. */
+    val about: String,
+    val text: String,
+)
+
 /** What the engine tells once, when it starts. */
 @Immutable
 @Serializable
 data class EngineInfo(
-    /** A new kernel's settings. */
     val defaults: Map<GuestType, KernelSpec>,
-    /** How big the download of the Debian image is. */
+    /** Of the download of the Debian image. */
     @SerialName("image_bytes") val imageBytes: Long,
     /** With less free storage than this, running kernels are shut down. */
     @SerialName("stop_space") val stopSpace: Long,
+    val scripts: List<Script>,
 )

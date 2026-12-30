@@ -9,7 +9,7 @@
 
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "RailyardJNI", __VA_ARGS__)
 
-// Go exported functions (from bridge.go). The char * that they return are the caller's to free.
+// Exported by Go. The caller frees the char * that they return.
 extern char *railyard_init(const char *data_dir);
 extern char *railyard_list(void);
 extern char *railyard_create(const char *spec_json);
@@ -38,6 +38,7 @@ static jclass g_bridge_cls = NULL;
 static jmethodID g_on_state_changed = NULL;
 static jmethodID g_on_console_data = NULL;
 static jmethodID g_on_display_event = NULL;
+static jmethodID g_on_request = NULL;
 static jmethodID g_on_download_progress = NULL;
 static jmethodID g_on_transfer_progress = NULL;
 static jmethodID g_saf_call = NULL;
@@ -94,6 +95,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     g_on_state_changed = (*env)->GetStaticMethodID(env, g_bridge_cls, "onStateChanged", "()V");
     g_on_console_data = (*env)->GetStaticMethodID(env, g_bridge_cls, "onConsoleData", "(Ljava/lang/String;[B)V");
     g_on_display_event = (*env)->GetStaticMethodID(env, g_bridge_cls, "onDisplayEvent", "(Ljava/lang/String;I[B)V");
+    g_on_request = (*env)->GetStaticMethodID(env, g_bridge_cls, "onRequest", "(Ljava/lang/String;Z[B)V");
     g_on_download_progress = (*env)->GetStaticMethodID(env, g_bridge_cls, "onDownloadProgress", "(DZZLjava/lang/String;)V");
     g_on_transfer_progress = (*env)->GetStaticMethodID(env, g_bridge_cls, "onTransferProgress", "(D)V");
     g_saf_call = (*env)->GetStaticMethodID(env, g_bridge_cls, "safCall",
@@ -101,15 +103,13 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     g_saf_open_fd = (*env)->GetStaticMethodID(env, g_bridge_cls, "safOpenFd",
         "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)I");
 
-    if (!g_on_state_changed || !g_on_console_data || !g_on_display_event ||
+    if (!g_on_state_changed || !g_on_console_data || !g_on_display_event || !g_on_request ||
         !g_on_download_progress || !g_on_transfer_progress || !g_saf_call || !g_saf_open_fd) {
         LOGE("GetStaticMethodID failed on NativeBridge");
         return JNI_ERR;
     }
     return JNI_VERSION_1_6;
 }
-
-// --- Go -> Kotlin callbacks ---
 
 void host_on_state_changed(void) {
     JNIEnv *env = thread_env();
@@ -135,19 +135,28 @@ void host_on_console_data(const char *id, const void *data, int len) {
     clear_exception(env);
 }
 
-void host_on_display_event(const char *id, int event, const void *data, int len) {
+// For a method that takes a kernel's ID, an int or boolean, and bytes. data may be NULL.
+static void call_with_bytes(jmethodID method, const char *id, int value, const void *data, int len) {
     JNIEnv *env = thread_env();
-    if (!env || !g_bridge_cls || !g_on_display_event) return;
+    if (!env || !g_bridge_cls || !method) return;
     if ((*env)->PushLocalFrame(env, 8) == 0) {
         jstring jid = (*env)->NewStringUTF(env, id ? id : "");
         jbyteArray arr = data ? (*env)->NewByteArray(env, len) : NULL;
         if (jid && (arr || !data)) {
             if (arr) (*env)->SetByteArrayRegion(env, arr, 0, len, (const jbyte *)data);
-            (*env)->CallStaticVoidMethod(env, g_bridge_cls, g_on_display_event, jid, (jint)event, arr);
+            (*env)->CallStaticVoidMethod(env, g_bridge_cls, method, jid, value, arr);
         }
         (*env)->PopLocalFrame(env, NULL);
     }
     clear_exception(env);
+}
+
+void host_on_display_event(const char *id, int event, const void *data, int len) {
+    call_with_bytes(g_on_display_event, id, event, data, len);
+}
+
+void host_on_request(const char *id, int is_link, const void *text, int len) {
+    call_with_bytes(g_on_request, id, is_link, text, len);
 }
 
 void host_on_download_progress(double progress, int done, int cancelled, const char *err_msg) {
@@ -155,8 +164,10 @@ void host_on_download_progress(double progress, int done, int cancelled, const c
     if (!env || !g_bridge_cls || !g_on_download_progress) return;
     if ((*env)->PushLocalFrame(env, 8) == 0) {
         jstring jerr = err_msg ? (*env)->NewStringUTF(env, err_msg) : NULL;
-        (*env)->CallStaticVoidMethod(env, g_bridge_cls, g_on_download_progress,
-            (jdouble)progress, (jboolean)(done != 0), (jboolean)(cancelled != 0), jerr);
+        if (jerr || !err_msg) {
+            (*env)->CallStaticVoidMethod(env, g_bridge_cls, g_on_download_progress,
+                (jdouble)progress, (jboolean)(done != 0), (jboolean)(cancelled != 0), jerr);
+        }
         (*env)->PopLocalFrame(env, NULL);
     }
     clear_exception(env);
@@ -178,8 +189,11 @@ char *host_saf_call(const char *op, const char *tree_uri, const char *path1, con
         jstring jtree = (*env)->NewStringUTF(env, tree_uri ? tree_uri : "");
         jstring jp1 = (*env)->NewStringUTF(env, path1 ? path1 : "");
         jstring jp2 = (*env)->NewStringUTF(env, path2 ? path2 : "");
-        jstring jres = (jstring)(*env)->CallStaticObjectMethod(env, g_bridge_cls, g_saf_call,
-            jop, jtree, jp1, jp2, (jint)flags);
+        jstring jres = NULL;
+        if (jop && jtree && jp1 && jp2) {
+            jres = (jstring)(*env)->CallStaticObjectMethod(env, g_bridge_cls, g_saf_call,
+                jop, jtree, jp1, jp2, (jint)flags);
+        }
         if (!(*env)->ExceptionCheck(env) && jres) {
             const char *utf = (*env)->GetStringUTFChars(env, jres, NULL);
             if (utf) {
@@ -201,18 +215,18 @@ int host_saf_open_fd(const char *tree_uri, const char *rel_path, const char *mod
         jstring jtree = (*env)->NewStringUTF(env, tree_uri ? tree_uri : "");
         jstring jpath = (*env)->NewStringUTF(env, rel_path ? rel_path : "");
         jstring jmode = (*env)->NewStringUTF(env, mode ? mode : "r");
-        jint res = (*env)->CallStaticIntMethod(env, g_bridge_cls, g_saf_open_fd,
-            jtree, jpath, jmode, (jboolean)(create != 0));
-        if (!(*env)->ExceptionCheck(env)) {
-            fd = (int)res;
+        if (jtree && jpath && jmode) {
+            jint res = (*env)->CallStaticIntMethod(env, g_bridge_cls, g_saf_open_fd,
+                jtree, jpath, jmode, (jboolean)(create != 0));
+            if (!(*env)->ExceptionCheck(env)) {
+                fd = (int)res;
+            }
         }
         (*env)->PopLocalFrame(env, NULL);
     }
     clear_exception(env);
     return fd;
 }
-
-// --- Kotlin -> Go ---
 
 #define NATIVE(ret, name, ...) \
     JNIEXPORT ret JNICALL Java_dev_blazskufca_railyard_bridge_NativeBridge_##name(JNIEnv *env, jclass cls, ##__VA_ARGS__)
@@ -224,7 +238,6 @@ static jstring take_cstr(JNIEnv *env, char *s) {
     return js;
 }
 
-// Most calls take one string and answer with JSON.
 #define NATIVE_STRING_TO_JSON(name, go_func) \
     NATIVE(jstring, name, jstring jarg) { \
         (void)cls; \
@@ -267,7 +280,6 @@ NATIVE(void, nativeResize, jstring jid, jint cols, jint rows) {
     (*env)->ReleaseStringUTFChars(env, jid, id);
 }
 
-// These take a kernel's ID and bytes for it.
 #define NATIVE_ID_AND_BYTES(name, go_func) \
     NATIVE(void, name, jstring jid, jbyteArray jdata) { \
         (void)cls; \
@@ -281,7 +293,6 @@ NATIVE(void, nativeResize, jstring jid, jint cols, jint rows) {
 NATIVE_ID_AND_BYTES(nativeType, railyard_type)
 NATIVE_ID_AND_BYTES(nativeSendDisplay, railyard_send_display)
 
-// These take a kernel's ID and answer nothing.
 #define NATIVE_ID(name, go_func) \
     NATIVE(void, name, jstring jid) { \
         (void)cls; \

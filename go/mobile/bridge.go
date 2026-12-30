@@ -1,8 +1,5 @@
 package main
 
-/*
-#include <stdlib.h>
-*/
 import "C"
 
 import (
@@ -16,14 +13,15 @@ import (
 
 	"github.com/adrianliechti/roomette/virtiofs"
 
+	"railyard-mobile/internal/guest"
 	"railyard-mobile/internal/vm"
 )
 
 var (
 	mu         sync.Mutex // guards the rest
 	manager    *vm.Manager
-	consoleSub = map[string]context.CancelFunc{} // by kernel ID
-	fetchStop  context.CancelFunc                // while the Debian image downloads
+	consoleSub = map[string]*subscription{} // by kernel ID
+	fetchStop  context.CancelFunc           // while the Debian image downloads
 )
 
 // reply is what every call that can fail answers, as JSON.
@@ -65,7 +63,6 @@ func getManager() (*vm.Manager, error) {
 	return manager, nil
 }
 
-// ask answers with what f gets from the manager.
 func ask(f func(*vm.Manager) (any, error)) *C.char {
 	m, err := getManager()
 	if err != nil {
@@ -74,7 +71,6 @@ func ask(f func(*vm.Manager) (any, error)) *C.char {
 	return answer(f(m))
 }
 
-// tell answers whether f worked.
 func tell(f func(*vm.Manager) error) *C.char {
 	return ask(func(m *vm.Manager) (any, error) { return nil, f(m) })
 }
@@ -88,7 +84,8 @@ func parseSpec(cspec *C.char) (spec vm.Spec, err error) {
 type engine struct {
 	Defaults   map[vm.Guest]vm.Spec `json:"defaults"`
 	ImageBytes int64                `json:"image_bytes"`
-	StopSpace  int64                `json:"stop_space"` // see vm.StopSpace
+	StopSpace  int64                `json:"stop_space"`
+	Scripts    []guest.Script       `json:"scripts"`
 }
 
 //export railyard_init
@@ -109,8 +106,9 @@ func railyard_init(cdir *C.char) *C.char {
 		})
 	}
 	m.SetShowHandler(func(id string) { sendDisplayEvent(id, displayWanted, nil) })
+	m.SetRequestHandler(sendRequest)
 	manager = m
-	e := engine{ImageBytes: vm.ImageBytes, StopSpace: vm.StopSpace, Defaults: map[vm.Guest]vm.Spec{}}
+	e := engine{ImageBytes: vm.ImageBytes, StopSpace: vm.StopSpace, Scripts: guest.Scripts(), Defaults: map[vm.Guest]vm.Spec{}}
 	for _, g := range []vm.Guest{vm.BusyBox, vm.Debian} {
 		e.Defaults[g] = vm.Defaults(g)
 	}
@@ -181,8 +179,7 @@ func railyard_resize(cid *C.char, cols, rows C.int) {
 	}
 }
 
-// railyard_type sends keys to a kernel. One that is not running has no use for
-// them, so there is nothing to answer.
+// railyard_type answers nothing: a kernel that is not running has no use for keys.
 //
 //export railyard_type
 func railyard_type(cid *C.char, data unsafe.Pointer, length C.int) {
@@ -195,10 +192,10 @@ func railyard_type(cid *C.char, data unsafe.Pointer, length C.int) {
 	}
 }
 
-// consoleInterval is how long output is collected before the app gets it. A
-// guest writes a few bytes at a time; handing over each write on its own keeps
-// several CPUs busy with nothing but the way into the app. It is less than a
-// frame, and the first output after a pause does not wait.
+// consoleInterval is how long output is collected before the app gets it. A guest
+// writes a few bytes at a time, and a call into the app for each keeps several
+// CPUs busy. It is less than a frame, and the first output after a pause does not
+// wait.
 const consoleInterval = 8 * time.Millisecond
 
 //export railyard_subscribe_console
@@ -212,35 +209,56 @@ func railyard_subscribe_console(cid *C.char) {
 	if console == nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
 	mu.Lock()
-	if old, ok := consoleSub[id]; ok {
-		old()
-	}
-	consoleSub[id] = cancel
-	mu.Unlock()
+	defer mu.Unlock()
+	consoleSub[id] = subscribe(console, consoleSub[id], func(out []byte) { sendConsoleData(id, out) })
+}
 
+// subscription hands the output of a console to the app.
+type subscription struct {
+	stop context.CancelFunc
+	done chan struct{} // closed after the last output
+}
+
+// subscribe ends old first, which may be nil: the app takes one output at a time.
+func subscribe(console *vm.Console, old *subscription, send func(out []byte)) *subscription {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &subscription{stop: cancel, done: make(chan struct{})}
 	go func() {
-		for from := int64(0); ; {
+		defer close(s.done)
+		if old != nil {
+			old.end()
+		}
+		// Next returns what is there even after the end.
+		for from := int64(0); ctx.Err() == nil; {
 			out, next, err := console.Next(ctx, from)
 			if err != nil {
 				return
 			}
-			sendConsoleData(id, out)
+			send(out)
 			from = next
 			time.Sleep(consoleInterval)
 		}
 	}()
+	return s
 }
 
+func (s *subscription) end() {
+	s.stop()
+	<-s.done
+}
+
+// railyard_unsubscribe_console returns after the last output.
+//
 //export railyard_unsubscribe_console
 func railyard_unsubscribe_console(cid *C.char) {
 	id := C.GoString(cid)
 	mu.Lock()
-	defer mu.Unlock()
-	if cancel, ok := consoleSub[id]; ok {
-		cancel()
-		delete(consoleSub, id)
+	s := consoleSub[id]
+	delete(consoleSub, id)
+	mu.Unlock()
+	if s != nil {
+		s.end()
 	}
 }
 
@@ -254,7 +272,7 @@ func railyard_fetch_image() {
 	mu.Lock()
 	defer mu.Unlock()
 	if fetchStop != nil {
-		return // already downloading
+		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	fetchStop = cancel

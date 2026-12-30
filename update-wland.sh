@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Fetches wland (https://github.com/pithings/wland), which shows the windows of
-# the guest's graphical programs: its relay for the guest, and its viewer for the
-# app's Display tab. They speak one protocol, so both come from one release.
+# graphical programs: its relay for the guest and its viewer for the Display tab.
+# They speak one protocol, so both come from one release.
 #
-# With them comes xwayland-satellite (https://github.com/Supreeeme/xwayland-satellite),
-# which shows the windows of X11 programs as Wayland's. Neither its project nor
-# Debian has a binary, so it is Fedora's, which runs on the guest's Debian.
+# Also xwayland-satellite (https://github.com/Supreeeme/xwayland-satellite), for
+# X11 programs. Neither its project nor Debian has a binary, so it is Fedora's,
+# which runs on Debian too.
 #
 # The files are in the repository. Run this only to change the version, with the
 # checksums that the release names.

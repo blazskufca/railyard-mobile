@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"
-NDK="${ANDROID_NDK_HOME:-$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -n 1)}"
+NDK="${ANDROID_NDK_HOME:-$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)}"
 if [[ -z "${NDK:-}" || ! -d "$NDK" ]]; then
     echo "Android NDK not found under $SDK/ndk. Set ANDROID_HOME or ANDROID_NDK_HOME." >&2
     exit 1

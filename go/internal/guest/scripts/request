@@ -1,0 +1,16 @@
+#!/bin/sh
+# xdg-open LINK opens the phone's browser, and notify TEXT shows a notification
+# on the phone. The app refuses one that comes too soon after another.
+name=${0##*/}
+case "$name $*" in
+"xdg-open http://"* | "xdg-open https://"* | "xdg-open mailto:"* | "notify "?*) ;;
+*)
+	echo "usage: xdg-open LINK   with a link of http, https or mailto" >&2
+	echo "       notify TEXT" >&2
+	exit 2
+	;;
+esac
+/usr/bin/kwbox vsock open 1=1028 -- /run/kw-lower/bin/busybox echo "$name $*" 2> /dev/null || {
+	echo "$name: too soon after the last one" >&2
+	exit 1
+}

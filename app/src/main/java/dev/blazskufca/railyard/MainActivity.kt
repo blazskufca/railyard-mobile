@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             RailyardTheme {
-                MainScreen(viewModel, onFullscreenChange = ::setSystemBarsHidden)
+                MainScreen(viewModel, onHideBars = ::setSystemBarsHidden)
             }
         }
     }
