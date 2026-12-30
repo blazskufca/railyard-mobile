@@ -68,7 +68,6 @@ fun ConsoleScreen(
     canStart: Boolean,
     onToggleFullscreen: () -> Unit,
     onStart: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -89,7 +88,7 @@ fun ConsoleScreen(
     val isKeyboardMoving by remember(keyboard) { derivedStateOf { keyboard.value.isMoving } }
     var bottomHeight by remember { mutableIntStateOf(0) }
 
-    Box(modifier.fillMaxSize().backGoesToSystem()) {
+    Box(Modifier.fillMaxSize().backGoesToSystem()) {
         Box(
             Modifier
                 .fillMaxSize()

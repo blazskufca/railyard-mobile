@@ -3,7 +3,6 @@ package dev.blazskufca.railyard
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.app.NotificationManager
 import android.os.Build
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -22,7 +21,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 
-@OptIn(ExperimentalTestApi::class)
 class AppTest {
     private val linux = Linux()
     private val compose = createAndroidComposeRule<MainActivity>()

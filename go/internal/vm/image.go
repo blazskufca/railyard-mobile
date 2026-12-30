@@ -174,4 +174,4 @@ func (i *images) open() (*image, error) {
 }
 
 func (i *image) disk() roomette.Disk { return roomette.Disk{Image: i.z, Size: i.z.Size()} }
-func (i *image) Close() error        { return i.file.Close() }
+func (i *image) Close()              { i.file.Close() }

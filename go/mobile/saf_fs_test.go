@@ -106,8 +106,6 @@ func (b *dirSafBackend) OpenFd(_ string, rel, mode string, create bool) int {
 		flags = syscall.O_RDWR
 	case "rwt":
 		flags = syscall.O_RDWR | syscall.O_TRUNC
-	case "w":
-		flags = syscall.O_WRONLY
 	}
 	if create {
 		flags |= syscall.O_CREAT | syscall.O_EXCL

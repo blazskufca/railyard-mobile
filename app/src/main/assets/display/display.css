@@ -79,10 +79,6 @@ body {
   pointer-events: none;
 }
 
-#hint[hidden] {
-  display: none;
-}
-
 #hint code {
   display: block;
   margin-top: 12px;

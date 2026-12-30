@@ -67,7 +67,6 @@ data class KernelSpec(
     val user: String = "",
     /** The kernel's own versions of the app's scripts, by name. */
     val scripts: Map<String, String> = emptyMap(),
-    val created: String,
 )
 
 /** The app's own text is left out, so that the script goes on getting updates. */

@@ -105,8 +105,8 @@ private val AppTypography = with(Typography()) {
 fun TextStyle.monospace(): TextStyle = copy(fontFamily = FontFamily.Monospace)
 
 @Composable
-fun RailyardTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(if (darkTheme) DarkColors else LightColors, typography = AppTypography, content = content)
+fun RailyardTheme(content: @Composable () -> Unit) {
+    MaterialTheme(if (isSystemInDarkTheme()) DarkColors else LightColors, typography = AppTypography, content = content)
 }
 
 /** The dark theme with its background, for the console and the display, whatever the app's theme is. */

@@ -46,7 +46,6 @@ fun SettingsScreen(
     onClone: () -> Unit,
     onExport: (to: Uri) -> Unit,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val spec = kernel.spec
     val form = remember(spec) { KernelFormState(spec) }
@@ -58,7 +57,7 @@ fun SettingsScreen(
         file?.let(onExport)
     }
 
-    Column(modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         Column(
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier

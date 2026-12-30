@@ -12,7 +12,7 @@ class ModelsTest {
             {"spec":{"id":"0123456789abcdef","name":"dev-1","guest":"debian","memory_mib":1024,"cpus":2,
              "disk_gib":4,"network":"host","ports":[{"proto":"udp","host":5353,"guest":53}],
              "shares":[{"host":"content://x","guest":"/mnt/x"}],"created":"2026-12-28T09:00:00Z"},
-             "state":"running","reason":"","memory":{"total":100,"free":10,"available":75,"cached":5},"disk_bytes":4096}
+             "state":"running","reason":"","memory":{"total":100,"available":75},"disk_bytes":4096}
             """,
         )
         assertEquals("dev-1", kernel.name)
@@ -41,11 +41,10 @@ class ModelsTest {
     fun `writes every setting, also those with a default`() {
         val spec = KernelSpec(
             id = "", name = "a", guest = GuestType.BusyBox, memoryMiB = 256, cpus = 1, diskGiB = 4,
-            created = "0001-01-01T00:00:00Z",
         )
         assertEquals(
             """{"id":"","name":"a","guest":"busybox","memory_mib":256,"cpus":1,"disk_gib":4,"network":"host","localhost":false,""" +
-                """"ports":[],"shares":[],"user":"","scripts":{},"created":"0001-01-01T00:00:00Z"}""",
+                """"ports":[],"shares":[],"user":"","scripts":{}}""",
             BridgeJson.encodeToString(spec),
         )
     }
@@ -55,7 +54,7 @@ class ModelsTest {
         val script = Script(name = "agent", debian = false, about = "", text = "the app's")
         val spec = KernelSpec(
             id = "", name = "a", guest = GuestType.BusyBox, memoryMiB = 256, cpus = 1, diskGiB = 4,
-            scripts = mapOf("of-an-older-app" to ""), created = "",
+            scripts = mapOf("of-an-older-app" to ""),
         )
         val changed = spec.withScript(script, "its own")
         assertEquals(mapOf("of-an-older-app" to "", "agent" to "its own"), changed.scripts)

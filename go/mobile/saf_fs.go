@@ -38,7 +38,6 @@ func newSafFS(backend safBackend, treeURI string) (*safFS, error) {
 type safResp struct {
 	OK      bool       `json:"ok"`
 	Errno   int        `json:"errno,omitempty"`
-	Error   string     `json:"error,omitempty"`
 	Stat    *safStat   `json:"stat,omitempty"`
 	Entries []safEntry `json:"entries,omitempty"`
 	StatFS  *safStatFS `json:"statfs,omitempty"`

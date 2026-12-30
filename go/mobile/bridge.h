@@ -1,8 +1,6 @@
 #ifndef RAILYARD_BRIDGE_H
 #define RAILYARD_BRIDGE_H
 
-#include <stdint.h>
-
 // Go calls these, and they call NativeBridge.kt.
 void host_on_state_changed(void);
 void host_on_console_data(const char *id, const void *data, int len);

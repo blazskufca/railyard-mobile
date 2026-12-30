@@ -129,13 +129,12 @@ fun ErrorCard(text: String, modifier: Modifier = Modifier) =
 fun CenteredMessage(
     title: String,
     text: String,
-    modifier: Modifier = Modifier,
     action: @Composable () -> Unit = {},
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(32.dp),

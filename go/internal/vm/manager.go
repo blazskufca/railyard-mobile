@@ -432,25 +432,6 @@ func (m *Manager) Kill(id string) error {
 	return nil
 }
 
-func (m *Manager) Wait(ctx context.Context, id string) error {
-	vm, err := m.find(id)
-	if err != nil {
-		return err
-	}
-	vm.mu.Lock()
-	r := vm.run
-	vm.mu.Unlock()
-	if r == nil {
-		return nil
-	}
-	select {
-	case <-r.done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
-
 // Delete stops the kernel first, cleanly so that shared folders get what it had
 // to write.
 func (m *Manager) Delete(id string) error {

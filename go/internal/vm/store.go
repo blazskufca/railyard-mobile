@@ -32,17 +32,6 @@ type store struct {
 	lock *os.File
 }
 
-func DefaultDir() (string, error) {
-	if dir := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(dir) {
-		return filepath.Join(dir, "railyard"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".local", "share", "railyard"), nil
-}
-
 // openStore locks the directory: two guests must never have one data disk.
 func openStore(root string) (*store, error) {
 	if err := os.MkdirAll(filepath.Join(root, "vms"), 0o700); err != nil {

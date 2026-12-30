@@ -619,7 +619,7 @@ func TestStats(t *testing.T) {
 	start(t, m, id)
 	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
 		if info, _ := m.Get(id); info.Memory != nil {
-			if s := info.Memory; s.Total < 64<<20 || s.Total > 128<<20 || s.Available == 0 || s.Used() == 0 || s.Cached == 0 {
+			if s := info.Memory; s.Total < 64<<20 || s.Total > 128<<20 || s.Available == 0 || s.Available >= s.Total {
 				t.Errorf("of 128 MiB: %+v", *s)
 			}
 			return

@@ -55,21 +55,19 @@ fun DisplayScreen(
     isVisible: Boolean,
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     // A WebView takes a while to make and much memory, so not before someone looks.
     var wasVisible by remember(isRunning) { mutableStateOf(false) }
     if (isVisible) wasVisible = true
 
     if (!isRunning || !wasVisible) {
-        CenteredMessage("No display yet", "Start the kernel to run graphical programs.", modifier)
+        CenteredMessage("No display yet", "Start the kernel to run graphical programs.")
         return
     }
     if (!DisplayView.isSupported) {
         CenteredMessage(
             title = "WebView is too old",
             text = "Update “Android System WebView” in the Play Store to see graphical programs.",
-            modifier = modifier,
         )
         return
     }
@@ -82,7 +80,7 @@ fun DisplayScreen(
         if (isVisible) view?.requestFocus() else view?.leave()
     }
 
-    Box(modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
         // Android may end the process that draws the page, to have its memory. A new view gets the
         // windows again, as the programs are not in there.
         var generation by remember { mutableIntStateOf(0) }

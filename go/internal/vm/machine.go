@@ -288,13 +288,8 @@ func (m *Manager) attend(ctx context.Context, vm *machine, r *run, ready *vsock.
 // Memory is in bytes.
 type Memory struct {
 	Total     uint64 `json:"total"`
-	Free      uint64 `json:"free"`
 	Available uint64 `json:"available"`
-	Cached    uint64 `json:"cached"`
 }
-
-// Used is what cannot be had without stopping a program.
-func (m Memory) Used() uint64 { return m.Total - min(m.Total, m.Available) }
 
 // readMemory asks the guest's agent. roomette.Monitor is meant for this, but
 // in v0.2.8 it never answers: it misses the buffer that Linux gives the
@@ -323,7 +318,7 @@ func parseMeminfo(r io.Reader) (Memory, error) {
 	lines := bufio.NewScanner(r)
 	for lines.Scan() {
 		name, value, _ := strings.Cut(lines.Text(), ":")
-		field := map[string]*uint64{"MemTotal": &m.Total, "MemFree": &m.Free, "MemAvailable": &m.Available, "Cached": &m.Cached}[name]
+		field := map[string]*uint64{"MemTotal": &m.Total, "MemAvailable": &m.Available}[name]
 		if field == nil {
 			continue
 		}
