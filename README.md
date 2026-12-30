@@ -16,7 +16,7 @@ Real Linux kernels in an Android app. No root needed.
 > [!WARNING]
 > **This is experimental.** Expect bugs, and keep a copy of what matters to you elsewhere.
 >
-> **Do not treat it as a sandbox.** The JIT in [roomette](https://github.com/adrianliechti/roomette) that runs the kernels is young and big, and it runs inside the app itself. A program that breaks out of Linux can do what the app can, such as read your shared folders and your other kernels. Run only what you trust.
+> **Do not treat it as a sandbox.** The JIT/engine in [roomette](https://github.com/adrianliechti/roomette) that runs the kernels is young and big, and it runs inside the app itself. A program that breaks out of Linux can do what the app can, such as read your shared folders and your other kernels. Run only what you trust.
 
 <div align="center">
 
