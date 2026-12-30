@@ -36,7 +36,7 @@ install app-e2e.apk
 install app-e2e-androidTest.apk
 # It exits with 0 whatever the tests do.
 adb shell am instrument -w "$APP.e2e.test/androidx.test.runner.AndroidJUnitRunner" | tee "$REPORT/tests.txt"
-grep -q '^OK (' "$REPORT/tests.txt"
+grep -Eq '^OK \([1-9][0-9]* tests?\)' "$REPORT/tests.txt"
 echo "::endgroup::"
 
 # The middle of what has the text on the screen, as "X Y".

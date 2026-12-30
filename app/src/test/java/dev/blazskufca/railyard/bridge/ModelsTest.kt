@@ -25,6 +25,14 @@ class ModelsTest {
     }
 
     @Test
+    fun `active kernels include both transitions`() {
+        assertEquals(
+            setOf(KernelState.Booting, KernelState.Running, KernelState.Stopping),
+            KernelState.entries.filter { it.isActive }.toSet(),
+        )
+    }
+
+    @Test
     fun `reads a kernel whose settings are damaged`() {
         val kernel = BridgeJson.decodeFromString<KernelInfo>(
             """

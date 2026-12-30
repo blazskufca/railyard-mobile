@@ -99,8 +99,10 @@ class SharedFolderTest {
     fun aReadOnlyFolderStaysAsItIs() {
         phone("mkdir $FOLDER/sub")
         val id = startWithFolder(writable = false)
+        linux.must(id, "cd /mnt/share")
+        assertEquals("sub", linux.must(id, "ls -A | cat"))
         for (command in listOf("touch new", "rmdir sub", "mv sub other", "mount -o remount,rw . && touch new")) {
-            assertNotEquals(command, 0, linux.run(id, "cd /mnt/share && $command").second)
+            assertNotEquals(command, 0, linux.run(id, command).second)
         }
         assertEquals("sub", phone("ls -A $FOLDER"))
     }

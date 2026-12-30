@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -95,8 +96,10 @@ func shFor(t *testing.T, m *Manager, id string, limit time.Duration, command str
 	t.Helper()
 	c := m.Console(id)
 	from := c.End()
-	// The quotes keep the typed line, which is echoed, from matching.
-	if err := c.Type("echo BE''GIN; " + command + "; echo EN''D $?\r"); err != nil {
+	// The quotes keep the echoed input from matching. Use a different end
+	// marker for each command so output like "END OF FILE" is ordinary text.
+	end := fmt.Sprintf("END-%d ", from)
+	if err := c.Type("echo BE''GIN; " + command + "; echo " + end + "$?\r"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -112,11 +115,19 @@ func shFor(t *testing.T, m *Manager, id string, limit time.Duration, command str
 		if !ok {
 			continue
 		}
-		if i := strings.LastIndex(rest, "END "); i >= 0 && strings.Contains(rest[i:], "\n") {
-			var status int
-			fmt.Sscan(rest[i+4:], &status)
-			return strings.TrimSpace(strings.ReplaceAll(rest[:i], "\r", "")), status
+		i := strings.LastIndex(rest, end)
+		if i < 0 {
+			continue
 		}
+		line, _, complete := strings.Cut(rest[i+len(end):], "\r\n")
+		if !complete {
+			continue
+		}
+		status, err := strconv.Atoi(line)
+		if err != nil {
+			t.Fatalf("invalid exit status for %q: %q", command, line)
+		}
+		return strings.TrimSpace(strings.ReplaceAll(rest[:i], "\r", "")), status
 	}
 }
 
@@ -300,8 +311,10 @@ func TestOwnScripts(t *testing.T) {
 		t.Fatal(err)
 	}
 	start(t, m, clone.ID)
-	if got := must(t, m, clone.ID, "notify hello"); got != "own hello" {
-		t.Errorf("the kernel's own script says %q", got)
+	for _, command := range []string{"notify", "xdg-open"} {
+		if got := must(t, m, clone.ID, command+" hello"); got != "own hello" {
+			t.Errorf("the kernel's own %s says %q", command, got)
+		}
 	}
 	stop(t, m, clone.ID)
 
@@ -594,10 +607,9 @@ func TestConsoleSize(t *testing.T) {
 	id := create(t, m, "size", nil).ID
 	m.Resize(id, 100, 30)
 	start(t, m, id)
-	for _, size := range [][2]int{{100, 30}, {132, 43}} {
-		m.Resize(id, size[0], size[1])
-		waitSize(t, m, id, fmt.Sprintf("%d %d", size[1], size[0]))
-	}
+	waitSize(t, m, id, "30 100")
+	m.Resize(id, 132, 43)
+	waitSize(t, m, id, "43 132")
 }
 
 // waitSize waits for "ROWS COLUMNS", which the app sends once the kernel runs.
@@ -610,6 +622,14 @@ func waitSize(t *testing.T, m *Manager, id, want string) {
 		}
 	}
 	t.Errorf("the guest's console is %q, not %q", got, want)
+}
+
+func TestParseMeminfo(t *testing.T) {
+	const sample = "MemTotal:  131072 kB\nMemFree:  4096 kB\nMemAvailable:  8192 kB\nCached:  2048 kB\n"
+	got, err := parseMeminfo(strings.NewReader(sample))
+	if err != nil || got != (Memory{Total: 128 << 20, Available: 8 << 20}) {
+		t.Errorf("memory: %+v, %v", got, err)
+	}
 }
 
 func TestStats(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"math/rand/v2"
@@ -42,19 +43,38 @@ func TestExportImport(t *testing.T) {
 	if err := m.Export(t.Context(), info.ID, &file, func(p float64) { steps = append(steps, p) }); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.IsSorted(steps) || steps[len(steps)-1] != 1 {
-		t.Errorf("the progress ends with %v", steps[len(steps)-1])
+	if len(steps) == 0 {
+		t.Error("no export progress")
+	} else if !slices.IsSorted(steps) || steps[0] >= 1 || steps[len(steps)-1] != 1 {
+		t.Errorf("export progress from %v to %v", steps[0], steps[len(steps)-1])
 	}
 	if file.Len() > 16<<20 {
 		t.Errorf("an empty disk takes %d bytes", file.Len())
 	}
-	z, _ := zstd.NewReader(bytes.NewReader(file.Bytes()))
-	r := tar.NewReader(z)
-	r.Next()
-	if settings, _ := io.ReadAll(r); bytes.Contains(settings, []byte("secret")) {
-		t.Errorf("a shared folder of this device is in the file: %s", settings)
+	// Import also strips device settings, so check the archive itself.
+	z, err := zstd.NewReader(bytes.NewReader(file.Bytes()))
+	if err != nil {
+		t.Fatal(err)
 	}
+	r := tar.NewReader(z)
+	if h, err := r.Next(); err != nil || h.Name != specFile {
+		t.Fatalf("first entry: %v, %v", h, err)
+	}
+	raw, err := io.ReadAll(r)
 	z.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte("secret")) {
+		t.Errorf("a shared folder of this device is in the file: %s", raw)
+	}
+	var settings Spec
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		t.Fatal(err)
+	}
+	if settings.Name != spec.Name || settings.ID != "" || settings.Localhost || len(settings.Ports) != 0 || len(settings.Shares) != 0 {
+		t.Errorf("exported settings: %+v", settings)
+	}
 
 	got, err := m.Import(t.Context(), bytes.NewReader(file.Bytes()), nil)
 	if err != nil {
@@ -76,8 +96,12 @@ func TestExportImport(t *testing.T) {
 	}
 	for _, off := range []int64{0, 1 << 20, 3 << 30} { // the superblock and the mark
 		a, b := make([]byte, 1<<20), make([]byte, 1<<20)
-		disk.ReadAt(a, off)
-		copied.ReadAt(b, off)
+		if _, err := disk.ReadAt(a, off); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := copied.ReadAt(b, off); err != nil {
+			t.Fatal(err)
+		}
 		if !bytes.Equal(a, b) {
 			t.Errorf("the disks differ at %d", off)
 		}
@@ -113,6 +137,40 @@ func TestExportImport(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(m.store.dir("")); len(entries) != 2 {
 		t.Errorf("%d directories are left", len(entries))
+	}
+}
+
+// importWithSpec makes an archive with settings that Export would change.
+func importWithSpec(t *testing.T, m *Manager, spec Spec) (Info, error) {
+	t.Helper()
+	disk, err := os.Open(m.store.disk(spec.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer disk.Close()
+	var file bytes.Buffer
+	z, err := zstd.NewWriter(&file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(writeArchive(t.Context(), z, spec, disk, nil), z.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return m.Import(t.Context(), &file, nil)
+}
+
+func TestImportDropsDeviceSettings(t *testing.T) {
+	m := open(t, t.TempDir())
+	spec := create(t, m, "other", nil).Spec
+	spec.Network, spec.Localhost = NetworkHost, true
+	spec.Ports = []Port{{Proto: "tcp", Host: 8080, Guest: 80}}
+	spec.Shares = []Share{{Host: "/other/device", Guest: "/mnt/x"}}
+	got, err := importWithSpec(t, m, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Localhost || len(got.Ports) != 0 || len(got.Shares) != 0 {
+		t.Errorf("imported device settings: %+v", got.Spec)
 	}
 }
 

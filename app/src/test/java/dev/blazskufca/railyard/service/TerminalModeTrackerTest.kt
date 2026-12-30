@@ -21,7 +21,8 @@ class TerminalModeTrackerTest {
     @Test
     fun `a sequence may come in pieces`() {
         "\u001b[?1002h".forEach { feed(it.toString()) }
-        assertTrue(tracker.modes.reportsMouse)
+        assertEquals(TerminalModes(mouse = setOf(1002)), tracker.modes)
+        assertTrue(tracker.modes.wantsScroll)
     }
 
     @Test
@@ -36,10 +37,18 @@ class TerminalModeTrackerTest {
     fun `resets end every mode`() {
         for (reset in listOf("\u001bc", "\u001b[!p", "\u001b[?1047l\u001b[!p\r\n\u001b[J")) {
             feed("\u001b[?1049;1003;1016h")
-            assertTrue(tracker.modes.wantsScroll)
+            assertEquals(TerminalModes(altScreen = true, mouse = setOf(1003), sgrPixelMouse = true), tracker.modes)
             feed(reset)
             assertEquals(TerminalModes(), tracker.modes)
         }
+    }
+
+    @Test
+    fun `leaving the alternate screen returns swipes to scrollback`() {
+        feed("\u001b[?1049h")
+        assertTrue(tracker.modes.wantsScroll)
+        feed("\u001b[?1049l")
+        assertFalse(tracker.modes.wantsScroll)
     }
 
     @Test

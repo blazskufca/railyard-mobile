@@ -168,6 +168,9 @@ func TestSafFSBasicOperations(t *testing.T) {
 	if err := fs.Rmdir("sub"); err != nil {
 		t.Fatalf("Rmdir: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(dir, "sub")); !os.IsNotExist(err) {
+		t.Errorf("the directory after Rmdir: %v", err)
+	}
 }
 
 // A guest reads through roomette, which has demands of its own on the files.

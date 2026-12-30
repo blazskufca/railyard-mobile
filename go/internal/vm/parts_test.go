@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,8 +18,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/klauspost/compress/zstd"
 )
 
 func TestValidate(t *testing.T) {
@@ -158,14 +157,28 @@ func TestImageOfKernel(t *testing.T) {
 	if err != nil || info.Image != imageSum {
 		t.Fatalf("created on %q: %v", info.Image, err)
 	}
+	// Read the file directly. store.read fills in a missing image for old kernels.
+	saved := func(wantCPUs int) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(m.store.dir(info.ID), specFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var onDisk Spec
+		if err := json.Unmarshal(data, &onDisk); err != nil {
+			t.Fatal(err)
+		}
+		if onDisk.Image != imageSum || onDisk.CPUs != wantCPUs {
+			t.Errorf("saved image %q and %d CPUs, want %q and %d", onDisk.Image, onDisk.CPUs, imageSum, wantCPUs)
+		}
+	}
+	saved(spec.CPUs)
 	spec = info.Spec
 	spec.CPUs, spec.Image = 2, "" // as the app sends it, which does not know of images
 	if err := m.Update(spec); err != nil {
 		t.Fatal(err)
 	}
-	if spec, err := m.store.read(info.ID); err != nil || spec.CPUs != 2 || spec.Image != imageSum {
-		t.Errorf("updated to %+v: %v", spec, err)
-	}
+	saved(2)
 
 	// Kernels and exports from before images were named are of the first one.
 	if err := m.store.save(spec); err != nil {
@@ -178,13 +191,7 @@ func TestImageOfKernel(t *testing.T) {
 	}
 	for image, want := range map[string]string{"": "", firstImageSum: "", "another": "image"} {
 		spec.Image = image
-		disk, _ := os.Open(m.store.disk(info.ID))
-		var file bytes.Buffer
-		z, _ := zstd.NewWriter(&file)
-		if err := errors.Join(writeArchive(t.Context(), z, spec, disk, nil), z.Close(), disk.Close()); err != nil {
-			t.Fatal(err)
-		}
-		got, err := m.Import(t.Context(), &file, nil)
+		got, err := importWithSpec(t, m, spec)
 		var problem *Problem
 		if errors.As(err, &problem); want == "" && (err != nil || got.Image != firstImageSum) ||
 			want != "" && (problem == nil || problem.Field != want) {
@@ -256,8 +263,8 @@ func TestFetchImage(t *testing.T) {
 	if want := fmt.Sprintf("bytes=%d-", st.Size()); st.Size() == 0 || asked[len(asked)-1] != want {
 		t.Errorf("asked for %q, not %q", asked[len(asked)-1], want)
 	}
-	if !slices.IsSorted(steps) || steps[0] < 0.4 || steps[len(steps)-1] != 1 {
-		t.Errorf("progress from %v to %v", steps[0], steps[len(steps)-1])
+	if len(steps) < 2 || !slices.IsSorted(steps) || steps[0] < 0.5 || steps[0] >= 1 || steps[len(steps)-1] != 1 {
+		t.Errorf("progress after resuming halfway: %v", steps)
 	}
 	if got, _ := os.ReadFile(i.path()); !bytes.Equal(got, body) {
 		t.Error("the image differs")
@@ -279,15 +286,15 @@ func TestFetchImage(t *testing.T) {
 
 func TestConsoleReset(t *testing.T) {
 	for _, test := range []struct{ name, output, want string }{
-		{"at the shell", "$ ", leaveScreen},
-		{"after a program", enterProgram + "vi" + leaveProgram + "$ ", leaveScreen},
-		{"in a program", "$ vi\r\n" + enterProgram + "~", leaveProgram},
+		{"at the shell", "$ ", "\x1b[?1047l"},
+		{"after a program", "\x1b[?1049hvi\x1b[?1049l$ ", "\x1b[?1047l"},
+		{"in a program", "$ vi\r\n\x1b[?1049h~", "\x1b[?1049l"},
 	} {
 		c := newConsole()
 		io.WriteString(c, test.output)
 		c.reset()
 		out, _, _ := c.Next(t.Context(), 0)
-		if want := test.output + test.want + resetModes; string(out) != want {
+		if want := test.output + test.want + "\x1b[!p\r\n\x1b[J"; string(out) != want {
 			t.Errorf("%s: %q, want %q", test.name, out, want)
 		}
 	}
